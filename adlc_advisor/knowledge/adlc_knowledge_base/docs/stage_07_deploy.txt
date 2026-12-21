@@ -1,0 +1,23 @@
+ADLC Stage 07: Deploy
+========================================
+
+Production Deployment StrategiesItem 7a
+ 7a.Never directly overwrite the current agent in prod
+Two versions coexist in production without overwriting. Coexistence can be done with separately named agents (version in the agent name, per 6d), or with native agent versions (ADK 2.17.0 or later). How traffic is switched between them is a design decision for your channels and applications.
+ Option 1Blue/Green Deployment (All-at-Once Cutover)
+Deploy Green alongside Blue at 0% live user traffic.
+Run automated synthetic smoke tests and sanity evals against Green directly.
+On test pass and approval, switch 100% of traffic all-at-once from Blue to Green.
+If issues emerge, immediately switch 100% of traffic back to Blue.
+ Option 2Canary Deployment (Gradual Traffic Ramp)
+Deploy the candidate version at 0% live traffic and run synthetic smoke tests.
+Route a small percentage of live traffic (e.g., 5–10% of users or a pilot cohort) to the candidate.
+Monitor live user interactions, error rates, tool call precision, and latency against thresholds.
+Incrementally ramp traffic (e.g., 10% → 25% → 50% → 100%) as confidence thresholds are met.
+Roll back the candidate to 0% if any telemetry threshold is breached.
+ What is the threshold for full switchover to the new version?
+For example: N successful live interactions, error rate < 0.5%, zero tool call regressions. Set the values with the business owner.
+Release Readiness
+[ ] Two versions coexist in prod
+[ ] Rollback path tested
+[ ] Switchover thresholds defined

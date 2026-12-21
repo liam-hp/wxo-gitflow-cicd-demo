@@ -1,0 +1,24 @@
+ADLC Stage 05: Security and Compliance
+========================================
+
+Security, Compliance & GatingItems 5a - 5e
+ 5a.What needs to be detected and blocks any promotion?
+Any PII
+CVEs, e.g. in Python tool dependencies
+Exposed secrets and credentials (use orchestrate connections set-credentials rather than committing them to Git)
+Failure on adversarial evaluations, prompt injection, etc. (orchestrate evaluations red-teaming)
+5b.What must be immutably recorded for compliance?
+Identity, logging, audit trail, and HITL approvals. Where logs and audit records are stored (for example an enterprise SIEM) is an InfoSec decision. Runtime guardrails and PII filters are bound through orchestrate controls.
+5e.What does security and gov review look like?
+To be defined with your Security and Governance teams.
+Data & Residency: Retention by Data Type (5c)To be defined by Legal / InfoSec
+ | Data type | Retention and residency | Notes
+ | Traces | To define | Confirm retention and storage settings for your tenant.
+ | Knowledge | To define | Built-in Milvus, or Milvus / Elasticsearch as external knowledge bases.
+ | System logs | To define | Not covered by the ADK documentation.
+Security Checklist
+[ ] 5a: Zero secrets in Git
+[ ] 5a: CVE scanning passed
+[ ] 5a: Red-teaming passed
+[ ] 5b: Runtime controls bound
+[ ] 5e: Governance review logged

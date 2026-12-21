@@ -1,0 +1,24 @@
+ADLC Stage 08: Observe and Improve
+========================================
+
+Observe, Monitor & ImproveItems 8a - 8d
+8a.Run regular regression tests. Track drift.
+QA / Staging tenant: full regression and eval dataset, including state-changing tool executions against staging backends. Production tenant: read-only synthetic health probes to detect foundation model or RAG drift without altering live data. Decide volume and frequency (daily or weekly via CI/CD pipelines). Trigger SRE alerts if accuracy, latency, or tool precision drop below baseline. Evaluations run against draft environments only.
+8d.Track business impact
+Track business impact against the success criteria set in Stage 01.
+ 8c.Traces API
+Batch export traces regularly for custom analytics (GET /v1/agentops-v3/traces; detect and remove PII). Identify common message patterns for new evaluations. Mine failures for new evals and agent hot-fixes.
+8b. Control plane capabilities
+8b.1Usage
+Users, agents, messages, tokens.
+8b.2Ops
+Failures, errors, latency.
+8b.3Quality
+Feedback, evaluations.
+8b.4Risk
+Agent, tool, and model controls.
+Day-2 SRE Checklist
+[ ] 8a: Regression schedule and alerts defined
+[ ] 8b: Control-plane views reviewed
+[ ] 8c: Trace export and failure mining defined
+[ ] 8d: Business impact tracked against Stage 01

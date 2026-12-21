@@ -1,0 +1,37 @@
+ADLC Stage 02: Scope
+========================================
+
+Scope Requirements MatrixItems 2a - 2i
+2a.Flows coverage — What will the agent be responsible for?
+Core Rule: Deliver one use case at a time. Keep intent scope bounded to prevent routing degradation.
+2b.What information does the agent need to access?
+Enumerate exact knowledge sources (product manuals, policy documents, reference data tables) and access levels.
+2c.What actions does the agent take? (Where is dynamic LLM intelligence needed?)
+Map permitted tools. Distinguish actions requiring dynamic LLM intelligence (unstructured parsing, reasoning, synthesis) vs. deterministic execution (strict REST APIs, DB lookups).
+2d.What systems does it need to connect to?
+Identify enterprise systems (SAP, Salesforce, internal DBs), connection owners, and access provisioning paths.
+2e.Define what good looks like: Accuracy & Response Time
+Set target acceptance numbers (e.g. <3s latency bounds, >95% tool calling accuracy, zero hallucinations).
+2f.What should the UX feel like? Tone, Structure, Language, etc.
+Professional, concise, on-brand voice; structured markdown with citations; language requirements (e.g. EN / FR).
+2g.Importantly: What must the agent NOT do?
+Enforce strict negative boundaries (e.g. Never approve payments >$500 autonomously, never disclose internal pricing or PII).
+2h.Risks: HITL & Sensitive Data Classification
+1. What needs HITL approval? High-risk or destructive actions.
+2. Sensitive data: Guardrails against customer PII, account identifiers, and secrets.
+2i.Triggering & Channels
+How is the agent triggered? What channels does it live in? (e.g., embedded web chat, Microsoft Teams, voice, REST API).
+Human-in-the-Loop (HITL) & Risk Classification (2h)Illustrative Risk Template
+ | Category | Execution Mode | Risk Level | Governance Control
+ | Read-Only Query (e.g. Policy lookup) | Autonomous | Low | Groundedness check, token budget
+ | Status Update (e.g. Ticket comment) | Autonomous + Log | Medium | Audit log, caller identity bound
+ | Financial / Destructive (e.g. Payout approval) | Mandatory HITL | High / Critical | Supervisor approval queue before execution
+Scope Deliverables
+[ ] 2a: One use case at a time
+[ ] 2b-c: Permitted info & actions
+[ ] 2d: Systems & owners identified
+[ ] 2e: Accuracy & latency defined
+[ ] 2f: UX tone & language locked
+[ ] 2g: Prohibitions documented
+[ ] 2h: HITL & risk triggers set
+[ ] 2i: Target channels specified

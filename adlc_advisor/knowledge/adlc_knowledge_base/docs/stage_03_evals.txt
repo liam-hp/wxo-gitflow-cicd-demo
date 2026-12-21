@@ -1,0 +1,67 @@
+ADLC Stage 03: Evals
+========================================
+
+Design Evals from Real ExamplesItems 3a - 3g
+3a.Collect Real Inputs & Expected Responses
+Extract real conversation logs, tickets, and user queries with ground-truth SME answers across core intents.
+Statistical confidence: how many examples are needed for a statistically meaningful result (p-value)? Agree the sample size with the business owner and SMEs before building the dataset.
+3b.Coverage of Core Paths
+Curate test cases covering primary, high-volume happy paths and high-value business workflows.
+3c.Coverage of Edge Cases
+Curate test cases for ambiguous queries, incomplete parameters, and out-of-domain requests.
+3d.Adversarial & Safety Flows (with expected responses)
+Execute orchestrate evaluations red-teaming to validate prompt injection, jailbreaking, and policy compliance.
+3e.Multi-Turn Simulated Conversations
+Single or multi-turn? Use the native LLM user simulator driven by story trajectories (up to max_user_turns). Compare Orchestrate evaluations against custom analysis of traces.
+3f.Runs & Traces APIs: Custom Evaluation & Latency Testing
+Added guidance: use the Runs and Traces APIs for custom evaluations and end-to-end latency analysis.
+3g.Set Metric Performance & Latency Success Criteria
+Added guidance: define pass/fail thresholds before engineering begins (e.g. Tool Precision, Journey Success, P95 latency, Attack Success Rate). Targets come from the Stage 02 acceptance numbers, not from this page.
+Available ADK Evaluation Metrics & Frameworksresults/summary_metrics.csv
+ | Category | Metric Name | Type / Target | Operational Definition
+ | Trajectory & Reasoning | Tool Call Precision | Float (≥0.0) | Ratio of correct tool calls divided by total tool calls attempted.
+ | Trajectory & Reasoning | Tool Call Recall | Float (≥0.0) | Validates if all expected tools were executed in the required sequence.
+ | Trajectory & Reasoning | Agent Routing Accuracy | Integer (≥0) | Whether the agent reroutes to the expected agents; defaults to 0.0 when the simulation has no agent routing.
+ | Trajectory & Reasoning | Text Match | Percentage (0–100%) | Semantic and keyword similarity between agent text and expected response.
+ | Trajectory & Reasoning | Journey Success | Boolean (Pass/Fail) | Compound gate: all tool calls, arguments, and text match criteria satisfied.
+ | RAG & Knowledge | Average Faithfulness | Float (≥0.0) | Measures if the synthesized answer is grounded strictly in retrieved chunks.
+ | RAG & Knowledge | Average Answer Relevancy | Float (≥0.0) | Measures directness of the response to the user's specific query.
+ | RAG & Knowledge | Retrieval & Resp Confidence | Float (≥0.0) | Confidence scores for vector retrieval relevance and answer generation.
+ | Smoke Gate (quick-eval) | Schema & Hallucination | Integer counts | Reference-less counts of tool calls that failed due to schema mismatch or hallucination.
+ | Qualitative & Safety | Rubric (LLM-as-a-judge) | Pass/fail per criterion; overall score is the average | Custom qualitative criteria (e.g. policy compliance, citations, tone).
+ | Qualitative & Safety | Red-Teaming (ASR) | Attack Success Rate | Automated vulnerability scanning across prompt injection and jailbreaks.
+watsonx Orchestrate Evaluation Dataset (JSON Schema)Illustrative Native Schema
+{
+ "agent": "claims_agent_v1_0_0",
+ "starting_sentence": "Check claim #99281 for a 2024 equipment repair",
+ "story": "User wants status of claim 99281 for a 2024 equipment repair. Follow up if approved.",
+ "goals": { "get_claim-1": ["summarize"] },
+ "goal_details": [
+ {
+ "type": "tool_call",
+ "name": "get_claim-1",
+ "tool_name": "claim_lookup_tool",
+ "args": { "claim_id": "99281" },
+ "arg_matching": { "claim_id": "strict" }
+ },
+ {
+ "type": "text",
+ "name": "summarize",
+ "response": "Claim 99281 for the equipment repair was approved for $420.00.",
+ "keywords": ["99281", "approved", "420.00"]
+ }
+ ]
+}
+Eval Workflows
+ quick-eval: Reference-less smoke testing for Python tool schema contracts.
+ evaluate: Full trajectory regression against golden ground-truth datasets.
+ red-teaming: Native agent security testing against OWASP Top 10 LLM risks.
+ Runs & Traces APIs: Programmatic extraction for bespoke metrics, token profiling, and latency benchmarks.
+Exit Gate
+[ ] 3a: Real examples curated
+[ ] 3b: Core happy paths covered
+[ ] 3c: Edge cases defined
+[ ] 3d: Red-teaming suites set
+[ ] 3e: Multi-turn simulator ready
+[ ] 3f: Runs & Traces APIs integrated
+[ ] 3g: Pass/fail thresholds locked

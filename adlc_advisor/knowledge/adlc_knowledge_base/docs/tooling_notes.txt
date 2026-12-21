@@ -1,0 +1,23 @@
+ADLC Side Note: Helpful Tooling (not an ADLC stage)
+========================================
+
+The ADLC has eight stages. This note lists developer tools that can speed up the work in any stage.
+It is optional. It has no exit gate.
+
+Build Tooling & Acceleration (three items)
+ MCP servers and agent skills for IBM Bob that accelerate designing, building, documenting, and maintaining watsonx Orchestrate solutions. They run on developer machines.
+A. ADK MCP server (wxo-mcp)
+Exposes ADK actions (agent, tool, and knowledge base creation) to AI assistants, plus Developer Edition and remote-environment management.
+B. ADK documentation MCP server (wxo-docs)IBM-hosted
+Remote MCP server (developer.watson-orchestrate.ibm.com/mcp) that lets AI assistants search current ADK documentation. Developer workstations need outbound internet access to reach it.
+C. Agent Skills for IBM BobRun locally in Bob
+Together, the first four skills create a closed-loop system for designing, building, documenting, and maintaining enterprise-grade watsonx Orchestrate solutions.
+ | Bob Skill | Primary Function | Source
+ | solution-architect | Transforms business problems into structured solution architectures with executive summaries, technical designs, and implementation roadmaps. Creates the foundation for SOP development. | ADLC guidance
+ | sop-builder | Converts technical workflows (BPMN, Langflow, n8n) into business-readable Standard Operating Procedures with plain-language descriptions, Mermaid diagrams, and detailed process documentation. | ADLC guidance
+ | wxo-builder | Implements production-ready watsonx Orchestrate solutions from SOPs or prompts, generating agents, tools, flows, and knowledge bases following ADK best practices and project structures. | ADLC guidance
+ | wxo-analyzer | Reverse-engineers existing wxO projects to produce comprehensive documentation, relationship diagrams, and anti-pattern analysis across enterprise AI failure modes for auditing and onboarding. | ADLC guidance
+ | agentic-workflow-advisor | Static analysis of agentic workflow JSON artifacts that returns prioritized architecture recommendations from six checks: parallelizable nodes, unmapped inputs, LLM routing over a deterministic result, input schemas over 20 fields, toolkit nodes with no HTTP call, and agent nodes a prompt node could replace. | ADK docs (added in ADK 2.17.0)
+ | agent-instructions-evaluator | Evaluates an agent's instructions for operational achievability and production viability. Scores five dimensions: Task Understanding, Scope & Applicability, Execution & Tool Grounding, Instruction Followability, and State & Conflict Manageability. Outputs structured JSON. | ADK docs
+Closed-Loop Tooling
+Developer-side accelerators for building and maintaining agents.

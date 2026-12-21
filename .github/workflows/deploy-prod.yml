@@ -1,0 +1,53 @@
+name: Deploy to prod
+
+# On PR merge to `prod`: import assets with the ADK CLI and release each agent
+# to the live environment, which creates a new agent version.
+# Tenant credentials come from the `prod` GitHub Environment (INSTANCE_URL, API_KEY).
+on:
+  pull_request:
+    types: [closed]
+    branches: [prod]
+
+concurrency:
+  group: wxo-deploy-prod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    environment: prod
+    env:
+      ADK_VERSION: "2.18.0"
+      INSTANCE_URL: ${{ secrets.INSTANCE_URL }}
+      API_KEY: ${{ secrets.API_KEY }}
+      MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_TITLE: ${{ github.event.pull_request.title }}  # env var, never inlined in a shell command
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ADK CLI
+        run: pip install "ibm-watsonx-orchestrate==${ADK_VERSION}" pyyaml
+
+      - name: Pre-deploy hook (placeholder)
+        run: bash .github/hooks/pre-deploy.sh prod
+
+      - name: Import assets and release agents
+        run: |
+          python .github/scripts/deploy.py \
+            --env prod \
+            --release-to live
+
+      - name: Post-deploy hook (placeholder)
+        run: bash .github/hooks/post-deploy.sh prod

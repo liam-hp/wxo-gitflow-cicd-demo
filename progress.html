@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>wxO CI/CD pipeline: progress</title>
+<style>
+  body { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; margin: 0; background: #f4f4f4; color: #161616; }
+  main { max-width: 960px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 36px 0 12px; border-bottom: 2px solid #0f62fe; padding-bottom: 6px; }
+  p.sub { color: #525252; margin: 0 0 24px; }
+  .banner { background: #fff1f1; border-left: 4px solid #da1e28; padding: 12px 16px; margin-bottom: 24px; }
+  table { width: 100%; border-collapse: collapse; background: #fff; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid #e0e0e0; vertical-align: top; font-size: 14px; }
+  th { background: #e8e8e8; font-weight: 600; }
+  code { background: #e8e8e8; padding: 1px 5px; border-radius: 3px; font-size: 13px; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .done { background: #defbe6; color: #0e6027; }
+  .dry { background: #d0e2ff; color: #002d9c; }
+  .open { background: #fcf4d6; color: #684e00; }
+  .no { background: #e8e8e8; color: #393939; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .card { background: #fff; padding: 14px 16px; border-top: 3px solid #0f62fe; }
+  .card h3 { margin: 0 0 6px; font-size: 15px; }
+  .card p { margin: 0; font-size: 13px; color: #393939; }
+  ul { margin: 6px 0; padding-left: 20px; } li { margin: 4px 0; font-size: 14px; }
+  footer { margin-top: 40px; color: #6f6f6f; font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>wxO CI/CD pipeline: progress</h1>
+<p class="sub">Git-first deploys for watsonx Orchestrate with GitHub Actions and the ADK CLI. Pilot use case: <code>adlc_advisor</code>. ADK pinned to <code>2.18.0</code>.</p>
+
+<div class="banner">
+  <strong>Dev is verified against a real tenant (<code>sonda-3</code>), run locally. Nothing has run on GitHub Actions yet.</strong>
+  <code>uat</code> and <code>prod</code> are dry-run only, because no tenant exists for them yet.
+</div>
+
+<h2>What happens on a merge</h2>
+<div class="grid">
+  <div class="card"><h3>dev</h3><p>Merge to <code>dev</code>. Imports assets only; <b>no release</b> (the platform refuses deploys into draft). Agent: <code>adlc_advisor_v2_7_1_withskills</code>, version <code>2.7.1-withskills</code>.</p></div>
+  <div class="card"><h3>uat</h3><p>Merge to <code>uat</code>. Imports assets, then releases to <b>live</b>. Agent: <code>adlc_advisor</code>, version bumped by the PR title (<code>2.8.0</code>).</p></div>
+  <div class="card"><h3>prod</h3><p>Merge to <code>prod</code>. Same as uat, in the prod tenant. It goes live on merge. This is still an open decision.</p></div>
+</div>
+
+<h2>Built</h2>
+<table>
+  <tr><th>Piece</th><th>What it does</th><th>Status</th></tr>
+  <tr><td><code>deploy-dev/uat/prod.yml</code></td><td>Run on a merged PR to that branch, in the matching GitHub Environment. Secrets <code>INSTANCE_URL</code> and <code>API_KEY</code> come from the Environment. The PR title is passed as an env var, never inlined in a shell command.</td><td><span class="tag dry">Dry-run only</span></td></tr>
+  <tr><td><code>deploy.py</code> (580 lines)</td><td>Logs in to the tenant (IBM Cloud, AWS, CPD or k8s), imports connections, models, tools, toolkits, knowledge and agents in order, then releases each agent to <code>live</code> (uat and prod only).</td><td><span class="tag done">Dev run on sonda-3</span> <span class="tag dry">uat/prod dry-run</span></td></tr>
+  <tr><td>PR title parser</td><td>Format <code>(type)[BUMP:label] description</code>. A bad title fails before anything is imported.</td><td><span class="tag done">Verified</span></td></tr>
+  <tr><td>Versioning</td><td>Dev name and version carry the label. Uat and prod keep the clean name and bump the live version. <code>version</code> and <code>prev_version</code> are written into <code>custom_agents_metadata</code> in a temp copy; git is never modified.</td><td><span class="tag done">Dev verified on sonda-3</span></td></tr>
+  <tr><td>Release comments</td><td>Start with <code>v&lt;version&gt;</code>, then env, SHA, PR number, run URL and description. Uat and prod read the live version back from these.</td><td><span class="tag open">Untested: no live release yet</span></td></tr>
+  <tr><td>Hooks</td><td><code>pre-deploy.sh</code> and <code>post-deploy.sh</code> are placeholders that only echo.</td><td><span class="tag done">Done</span></td></tr>
+  <tr><td><code>adlc_advisor</code> use case</td><td>Agent, 2 tools, knowledge base with 9 docs, deploy configs. Folders follow the agreed layout.</td><td><span class="tag done">15 tests pass</span></td></tr>
+</table>
+
+<h2>Versioning rules</h2>
+<table>
+  <tr><th></th><th>dev</th><th>uat / prod</th></tr>
+  <tr><td>Agent name</td><td><code>adlc_advisor_v&lt;base&gt;_&lt;label&gt;</code>, dots become underscores</td><td><code>adlc_advisor</code></td></tr>
+  <tr><td>Release</td><td>None, import only</td><td>POST <code>/releases</code> to <code>live</code>, with the version in the comments</td></tr>
+  <tr><td>Version</td><td><code>&lt;base&gt;-&lt;label&gt;</code>; the bump is not applied</td><td>Live version bumped by MAJOR, MINOR or PATCH</td></tr>
+  <tr><td>Base version from</td><td><code>custom_agents_metadata.version</code> in the YAML</td><td>The version live in that tenant</td></tr>
+  <tr><td>Label</td><td>Required</td><td>Dropped</td></tr>
+</table>
+<ul>
+  <li>Label: lowercase <code>a-z</code>, <code>0-9</code> and <code>_</code>, 1 to 20 characters.</li>
+  <li>An agent with nothing live starts at <code>0.1.0</code>.</li>
+  <li>A manual clone's stale <code>prev_version</code> is reset on deploy from the real base.</li>
+  <li>The git name stays <code>adlc_advisor</code>.</li>
+</ul>
+
+<h2>Verified on <code>sonda-3</code> (dev, run locally)</h2>
+<ul>
+  <li>Tools, knowledge base (9 docs) and agent import, and a repeat run updates in place.</li>
+  <li>Custom keys in <code>custom_agents_metadata</code> survive import and read-back (<code>version: 0.1.0-cicdtest</code>).</li>
+  <li>An agent name with underscores (<code>adlc_advisor_v0_1_0_cicdtest</code>) is accepted.</li>
+  <li>Releasing to <code>draft</code> is refused (<code>Agent Deploy is not permitted</code>), so dev does not release.</li>
+</ul>
+
+<h2>Not verified yet</h2>
+<ul>
+  <li>Any run on GitHub Actions: Environment secrets, the <code>orchestrate env add</code> login, the merge trigger. The local run used ADK 2.20.0; the workflows pin 2.18.0.</li>
+  <li>A release to <code>live</code>, and reading the version back from the release comment (uat and prod).</li>
+  <li>ADK 3.0.0 is expected to bring native versioning and may change the release API that uat and prod use.</li>
+</ul>
+
+<h2>Open decisions</h2>
+<table>
+  <tr><th>Item</th><th>Status</th></tr>
+  <tr><td>Optional PR-title check workflow (catches a bad title before merge)</td><td><span class="tag open">Undecided</span></td></tr>
+  <tr><td>Should <code>prod</code> go live on merge, or import and version only, with deploy on a git release? The deck does the latter.</td><td><span class="tag open">Undecided</span></td></tr>
+  <tr><td>Plan docs still say "clean name everywhere": <code>DESIGN.md</code> 6d, <code>ROADMAP.md</code> decision 8, <code>CICD_IMPLEMENTATION_PLAN.md</code>, <code>BUILD_PLAN.md</code>, <code>CUSTOM_RULES.md</code></td><td><span class="tag open">Rewrite after verification</span></td></tr>
+</table>
+
+<h2>Not built</h2>
+<table>
+  <tr><th>Item</th><th>Note</th></tr>
+  <tr><td>Release-triggered deploy, blue/green, rollback</td><td><span class="tag no">Roadmap</span></td></tr>
+  <tr><td>PR scans: secrets, vulnerabilities, SAST, smoke eval</td><td><span class="tag no">Out of scope for now</span></td></tr>
+  <tr><td>UAT eval gate, hotfix flow, back-merge</td><td><span class="tag no">Out of scope for now</span></td></tr>
+  <tr><td>Versioning of tools and configs (only agents are versioned)</td><td><span class="tag no">Not planned</span></td></tr>
+  <tr><td>Plugins, flow tools, non-<code>default</code> workspaces</td><td><span class="tag no">Known gap</span></td></tr>
+  <tr><td>Rewriting collaborator names for renamed dev agents</td><td><span class="tag no">Coded, untested: <code>adlc_advisor</code> has no collaborators</span></td></tr>
+</table>
+
+<h2>Your setup steps</h2>
+<ul>
+  <li>Create the <code>dev</code> branch now; <code>uat</code> and <code>prod</code> when those tenants exist.</li>
+  <li>Create the GitHub Environment <code>dev</code> with <code>INSTANCE_URL</code> and <code>API_KEY</code>; the same for <code>uat</code> and <code>prod</code> later.</li>
+  <li>For CPD or k8s tenants, also set <code>AUTH_TYPE</code>, <code>WXO_USERNAME</code> and, if no API key, <code>WXO_PASSWORD</code>.</li>
+  <li>Optional: required reviewers, prevent self-review and a deployment-branch rule on the <code>prod</code> Environment. The repo is public, so secrets must live only in Environments.</li>
+</ul>
+
+<footer>Generated from the repository state in <code>demo-build/</code>.</footer>
+</main>
+</body>
+</html>

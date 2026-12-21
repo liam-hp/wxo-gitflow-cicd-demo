@@ -1,0 +1,50 @@
+name: Deploy to dev
+
+# On PR merge to `dev`: import assets with the ADK CLI. No version is released:
+# a dev experiment stays a draft agent (the platform refuses deploys into draft).
+# Tenant credentials come from the `dev` GitHub Environment (INSTANCE_URL, API_KEY).
+on:
+  pull_request:
+    types: [closed]
+    branches: [dev]
+
+concurrency:
+  group: wxo-deploy-dev
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    environment: dev
+    env:
+      ADK_VERSION: "2.18.0"
+      INSTANCE_URL: ${{ secrets.INSTANCE_URL }}
+      API_KEY: ${{ secrets.API_KEY }}
+      MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_TITLE: ${{ github.event.pull_request.title }}  # env var, never inlined in a shell command
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ADK CLI
+        run: pip install "ibm-watsonx-orchestrate==${ADK_VERSION}" pyyaml
+
+      - name: Pre-deploy hook (placeholder)
+        run: bash .github/hooks/pre-deploy.sh dev
+
+      - name: Import assets and agents
+        run: python .github/scripts/deploy.py --env dev
+
+      - name: Post-deploy hook (placeholder)
+        run: bash .github/hooks/post-deploy.sh dev

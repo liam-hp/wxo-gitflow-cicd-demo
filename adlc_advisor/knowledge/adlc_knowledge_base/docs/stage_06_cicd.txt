@@ -1,0 +1,30 @@
+ADLC Stage 06: Environments and CI/CD
+========================================
+
+Environments, Versioning & CI/CDItems 6a - 6e
+6a.Map to your Orchestrate environment pipeline
+Who has access to each environment? Tenant per environment if possible. What is the promotion path from dev to prod?
+6b.Enterprise systems environments
+Which backend environments must be connected to each Orchestrate environment so the agent works in each? Mock environments for dev, QA, etc.
+6c.What models are available in each environment?
+Teams often want different models in different environments. Record the models available in each environment and test promotions against the target environment's model.
+6d.Version control (opinionated best practice)
+Version every asset with <MAJOR>.<MINOR>.<PATCH>. Use the agent name to specify the version and the display name as the agent name.
+ 6e.Promotions
+ Version promotions go through Git, and the pipeline deploys to Orchestrate:
+Promote specific assets from the previous environment, with dependency-exists or included checks. This enables rollback, audit, and diff.
+Push to prod by release.
+Performance, latency, cost, and stability metric gates (E2E, tool calling, RAG, etc.).
+Security and quality scans.
+Import a test agent and smoke-test it in the new environment. If successful, import the new agent.
+Git Version Control (6d)Branch-based or trunk-based
+ Option ABranch-based
+Git branches represent the state of the Orchestrate environment, with use cases as folders.
+ Option BTrunk-based
+Environment folders on a single main branch.
+Promotion Gates
+[ ] 6a-b: Environments and backends mapped
+[ ] 6c: Models per environment recorded
+[ ] 6d: Versioning scheme agreed
+[ ] 6e: Metric gates defined
+[ ] 6e: Smoke-test step defined

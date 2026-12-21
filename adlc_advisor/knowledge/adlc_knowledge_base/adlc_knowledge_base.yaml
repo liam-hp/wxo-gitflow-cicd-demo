@@ -1,0 +1,21 @@
+spec_version: v1
+kind: knowledge_base
+name: adlc_knowledge_base
+description: |
+  Guidance for the eight stages of the Agent Development Life Cycle (ADLC) for watsonx Orchestrate:
+  Discover, Scope, Evals, Architecture, Security, CI/CD, Deploy and Observe. A short side note covers optional developer tooling.
+  Use it to answer what each stage requires, what its question IDs (for example 2g) mean,
+  and what its exit checklist contains.
+documents:
+  - docs/stage_01_discover.txt
+  - docs/stage_02_scope.txt
+  - docs/stage_03_evals.txt
+  - docs/stage_04_architecture.txt
+  - docs/stage_05_security.txt
+  - docs/stage_06_cicd.txt
+  - docs/stage_07_deploy.txt
+  - docs/stage_08_observe.txt
+  - docs/tooling_notes.txt
+vector_index:
+  chunk_size: 400
+  chunk_overlap: 50

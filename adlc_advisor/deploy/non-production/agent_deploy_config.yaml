@@ -1,0 +1,3 @@
+# Agents released to this environment. If this file is missing, all imported agents are released.
+agents:
+  - adlc_advisor

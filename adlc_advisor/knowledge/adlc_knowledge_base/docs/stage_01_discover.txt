@@ -1,0 +1,35 @@
+ADLC Stage 01: Discover the Use Case
+========================================
+
+Discovery Requirements MatrixItems 1a - 1i
+1a.Identify the problem?
+Define the operational friction point and bottleneck in the current workflow (technology-agnostic discovery).
+1b.Who owns the process today?
+Identify the business process owner, operating division, and escalation points accountable for the workflow.
+1c.How is the process done today?
+Document current Standard Operating Procedures (SOPs), manual steps, and decision touchpoints.
+1d.By who?
+Identify the exact frontline roles and personas currently executing the tasks (e.g. support analysts, field representatives).
+1e.Quantify pain points & value opportunity?
+Establish pre-agent baselines: Average Handle Time (mins), weekly volume, error rates, and annual labor hours consumed.
+1f.How will success be measured?
+Define target KPIs (e.g. 70% reduction in inquiry lookup time, >95% resolution accuracy, zero ungrounded hallucinations).
+1g.What is the budget for this project?
+Determine total implementation budget, ongoing token usage envelope, and infrastructure allocation.
+1h.What is the expected scale?
+Forecast user concurrency, daily active users, transaction throughput, and seasonal peak traffic volumes.
+1i.Identify Stakeholders
+Exec sponsor, business owner, end users, IT owners, developers, security, compliance, and legal.
+Stakeholder Governance & RACI MappingIllustrative RACI Template
+ | Role | Key Responsibility | Lifecycle Touchpoint
+ | Exec Sponsor | Project budget approval & strategic value sign-off | Stages 01, 08
+ | Business Owner / SME | Process definition, golden dataset curation, UAT sign-off | Stages 01, 02, 03, 07
+ | Lead Developer | ADK manifest authoring, tool coding, CI/CD pipeline | Stages 04, 06, 09
+ | Security & Legal | Data classification, risk tiering, compliance review | Stages 02, 05
+Stage 01 Exit Gate
+[ ] 1a: Problem formulated
+[ ] 1b-d: Current process mapped
+[ ] 1e: Quantified baseline logged
+[ ] 1f: Success KPIs defined
+[ ] 1g-h: Budget & scale sized
+[ ] 1i: Stakeholders aligned

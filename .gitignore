@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.env
+.env.*
+*.key
+.bob/tmp/
+.bob/
+.vscode/
+*resolved*.yaml
+results/
+
+# IBM source material, kept local
+design/
+plan/adlc-presentation.html

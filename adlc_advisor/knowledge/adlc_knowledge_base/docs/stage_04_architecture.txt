@@ -1,0 +1,51 @@
+ADLC Stage 04: Architecture
+========================================
+
+Technical Architecture (ADK Standard)10 Pillars (4a - 4j)
+Consider existing assets for reuse, diagram the architecture. Built in the ADK.
+4a.Connections & Credentials (2d, 2i)
+How will the agent connect to each required system, with what auth, and how is agent identity managed? Auth kinds (API Key, OAuth2, Bearer), credential scope (team vs member), and secret injection via orchestrate connections set-credentials.
+4b.Knowledge Sources (2b, 2h)
+Ingestion strategy, sourcing, document structures, data residency, source update frequency, sensitive data, required RBAC per document, document size, and average tokens returned per search. Built-in Milvus is available; Milvus and Elasticsearch are supported as external knowledge bases.
+4c.Tools (2c, 2h)
+What kind of tool and why for each action: Python, OpenAPI, MCP, or Agentic Workflow? Do these tools need rate limiting (supported for MCP)?
+4d.Behavior Design (2a, 3a-d)
+Outline the instruction sections, streamline decision paths to minimize cognitive load, decide what needs a probabilistic LLM call versus deterministic tooling, and define if-then guidelines (2g).
+4e.LLM Selection
+What LLMs are available in the environment, and what do we expect from each for latency and accuracy? Models can differ between tenants, so confirm availability in each target environment.
+4f.Pre / Post-Invoke Plug-ins
+Can we optimize with pre- or post-invoke plug-ins? Python tools that run before or after the agent processes a request, e.g. IdP authentication and authorization, input reformulation or rejection, dynamic collaborator RBAC filtering via AgentPreInvokeType.RBAC_ONLY, and output masking.
+4g.Target Channels (2i)
+What channels does it live in? (e.g., embedded web chat, Microsoft Teams, voice, or custom frontend APIs). Microsoft Teams needs ADK 2.2.0+.
+4h.Context Variables
+Which context variables do we need, or can we pass in from the interaction surface? (e.g. user ID, region, language).
+4i.Collaborator Agents
+Which collaborator agents does this agent rely on? Native and external agents can act as collaborators.
+4j.Controls
+What controls need to monitor this agent and tools? Policy controls bind artifacts such as PII filters and content guardrails (HAP, harm, jailbreak) to agents, tools, and models at configurable execution hooks via orchestrate controls. Controls must also be enabled on the instance; ask your administrator.
+ADK Native Agent Manifest (agent.yaml)Illustrative Manifest Sample
+spec_version: v1
+kind: native
+name: claims_agent_v1_0_0
+display_name: "Claims Agent"
+description: "Handles claims lookup and field support"
+llm: watsonx/<model-deployed-on-your-instance>
+style: react_core
+instructions: |
+ You are an enterprise claims assistant for field teams.
+ Verify claim IDs before looking up statuses.
+guidelines:
+ - condition: "User requests claim payment approval"
+ action: "Decline and route to human supervisor"
+tools:
+ - claim_lookup_tool
+ - parts_catalog:lookup_part
+knowledge_base:
+ - claims_policies_2026
+Architecture Scope
+[ ] Built with Orchestrate ADK
+[ ] Auth & Identity defined (4a)
+[ ] Vector knowledge ready (4b)
+[ ] Deterministic vs LLM split (4d)
+[ ] Collaborator agents set (4i)
+[ ] Controls established (4j)
