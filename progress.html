@@ -42,13 +42,13 @@
 <div class="grid">
   <div class="card"><h3>dev</h3><p>Merge to <code>dev</code>. Imports assets only; <b>no release</b> (the platform refuses deploys into draft). Agent: <code>adlc_advisor_v2_7_1_withskills</code>, version <code>2.7.1-withskills</code>.</p></div>
   <div class="card"><h3>uat</h3><p>Merge to <code>uat</code>. Imports assets, then releases to <b>live</b>. Agent: <code>adlc_advisor</code>, version bumped by the PR title (<code>2.8.0</code>).</p></div>
-  <div class="card"><h3>prod</h3><p>Merge to <code>prod</code>. Same as uat, in the prod tenant. It goes live on merge. This is still an open decision.</p></div>
+  <div class="card"><h3>prod</h3><p>Merge to <code>main</code> (the production branch). Same as uat, in the prod tenant. It goes live on merge. This is still an open decision.</p></div>
 </div>
 
 <h2>Built</h2>
 <table>
   <tr><th>Piece</th><th>What it does</th><th>Status</th></tr>
-  <tr><td><code>deploy-dev/uat/prod.yml</code></td><td>Run on a merged PR to that branch, in the matching GitHub Environment. Secrets <code>INSTANCE_URL</code> and <code>API_KEY</code> come from the Environment. The PR title is passed as an env var, never inlined in a shell command.</td><td><span class="tag dry">Dry-run only</span></td></tr>
+  <tr><td><code>deploy-dev/uat/prod.yml</code></td><td>Run on a merged PR to <code>dev</code>, <code>uat</code> or <code>main</code> (the production branch), in the matching GitHub Environment (<code>dev</code>, <code>uat</code>, <code>prod</code>). Secrets <code>INSTANCE_URL</code> and <code>API_KEY</code> come from the Environment. The PR title is passed as an env var, never inlined in a shell command.</td><td><span class="tag dry">Dry-run only</span></td></tr>
   <tr><td><code>deploy.py</code> (580 lines)</td><td>Logs in to the tenant (IBM Cloud, AWS, CPD or k8s), imports connections, models, tools, toolkits, knowledge and agents in order, then releases each agent to <code>live</code> (uat and prod only).</td><td><span class="tag done">Dev run on sonda-3</span> <span class="tag dry">uat/prod dry-run</span></td></tr>
   <tr><td>PR title parser</td><td>Format <code>(type)[BUMP:label] description</code>. A bad title fails before anything is imported.</td><td><span class="tag done">Verified</span></td></tr>
   <tr><td>Versioning</td><td>Dev name and version carry the label. Uat and prod keep the clean name and bump the live version. <code>version</code> and <code>prev_version</code> are written into <code>custom_agents_metadata</code> in a temp copy; git is never modified.</td><td><span class="tag done">Dev verified on sonda-3</span></td></tr>
@@ -109,7 +109,7 @@
 
 <h2>Your setup steps</h2>
 <ul>
-  <li>Create the <code>dev</code> branch now; <code>uat</code> and <code>prod</code> when those tenants exist.</li>
+  <li>Create the <code>dev</code> branch from <code>main</code> and set it as the repo default branch. Create <code>uat</code> when its tenant exists. <code>main</code> is the production branch; there is no <code>prod</code> branch.</li>
   <li>Create the GitHub Environment <code>dev</code> with <code>INSTANCE_URL</code> and <code>API_KEY</code>; the same for <code>uat</code> and <code>prod</code> later.</li>
   <li>For CPD or k8s tenants, also set <code>AUTH_TYPE</code>, <code>WXO_USERNAME</code> and, if no API key, <code>WXO_PASSWORD</code>.</li>
   <li>Optional: required reviewers, prevent self-review and a deployment-branch rule on the <code>prod</code> Environment. The repo is public, so secrets must live only in Environments.</li>
