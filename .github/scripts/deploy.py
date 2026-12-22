@@ -2,16 +2,19 @@
 """Deploy this repository to a watsonx Orchestrate tenant with the ADK CLI and
 release (version) the agents.
 
-    PR_TITLE='(feat)[MINOR:withskills] Add a skill' deploy.py --env dev  --release-to draft
-    PR_TITLE='(feat)[MINOR] Add a skill'            deploy.py --env prod --release-to live --dry-run
+    PR_TITLE='(feat)[2.8.0:withskills] Add a skill' deploy.py --env dev
+    PR_TITLE='(feat)[2.8.0] Add a skill'            deploy.py --env prod --release-to live --dry-run
 
-PR_TITLE (required) is the merged PR title: (type)[BUMP:label] description.
-Versioning, per agent that is released (git keeps the clean name, e.g. `adlc_advisor`):
-    dev      name  <agent>_v<base>_<label>   (e.g. adlc_advisor_v2_7_1_withskills)
-             version  <base>-<label>         base = custom_agents_metadata.version in the YAML
-    uat/prod name  <agent>                   version = version live in the tenant, bumped by BUMP
-The new `version` and `prev_version` (the base) are written to custom_agents_metadata in a
-temp copy of the YAML; git is never modified. The release `comments` start with `v<version>`.
+PR_TITLE (required) is the merged PR title: (type)[X.Y.Z:label] description.
+The author chooses the version; nothing is computed. Per agent that is released
+(git keeps the clean name, e.g. `adlc_advisor`):
+    dev      name  <agent>_v<X_Y_Z>_<label>   (e.g. adlc_advisor_v2_8_0_withskills); label required
+             version  X.Y.Z-<label>
+    uat/prod name  <agent>                     version  X.Y.Z; must be higher than the tenant's, no label,
+                                               except [X.Y.Z:reimport] = retry the version already there
+The new `version` and `prev_version` (the version found on the tenant for that agent name, if any)
+are written to custom_agents_metadata in a temp copy of the YAML; git is never modified.
+The release `comments` start with `v<version>`.
 
 The tenant comes from the GitHub Environment the job runs in, as env vars:
     INSTANCE_URL   (required)  tenant URL
@@ -21,7 +24,7 @@ The tenant comes from the GitHub Environment the job runs in, as env vars:
     WXO_USERNAME   (cpd/k8s)   required together with API_KEY or WXO_PASSWORD
     WXO_PASSWORD   (cpd/k8s)   use instead of API_KEY
 
-Use cases: every top-level folder that contains an `agents/` folder. Steps per use case:
+One repository holds one use case, in `assets/`. Steps:
     connections -> models -> tools -> toolkits -> knowledge -> agents -> release
 
 Release: after import, each agent is released to `--release-to` (`draft` or
@@ -44,6 +47,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
+ASSETS = "assets"  # the use case folder; one repository per use case
 DEPLOY_DIRS = {"dev": "non-production", "uat": "non-production", "prod": "production"}
 ADK_ENV = "wxo_cicd_target"
 
@@ -270,91 +274,83 @@ def agents_to_release(uc, deploy_dir, imported):
 
 # --- versioning ---------------------------------------------------------------
 
-TITLE_FORMAT = "(type)[BUMP:label] description, e.g. (feat)[MINOR:withskills] Add a new skill"
+VERSION = r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)"
+TITLE_FORMAT = "(type)[X.Y.Z:label] description, e.g. (feat)[2.8.0:withskills] Add a new skill"
 TITLE_RE = re.compile(r"^\((feat|fix|chore|docs|refactor|perf|test)\)"
-                      r"\[(MAJOR|MINOR|PATCH)(?::([a-z0-9][a-z0-9_]{0,19}))?\]\s+(\S.*)$")
-SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
-START_VERSION = "0.1.0"  # first version of an agent that has nothing live yet
+                      rf"\[({VERSION})(?::([a-z0-9][a-z0-9_]{{0,19}}))?\]\s+(\S.*)$")
+LEADING_SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)")
 
 
 def parse_title(title):
-    """Parse the PR title `(type)[BUMP:label] description`; fail with the expected format."""
+    """Parse the PR title `(type)[X.Y.Z:label] description`; fail with the expected format."""
     m = TITLE_RE.match((title or "").strip())
     if not m:
         die(f"PR title {title!r} does not match {TITLE_FORMAT}. "
-            "BUMP is MAJOR, MINOR or PATCH; label is optional, lowercase a-z, 0-9 and _ (max 20).")
-    return {"type": m.group(1), "bump": m.group(2), "label": m.group(3), "desc": m.group(4)}
+            "X.Y.Z is the version of this release. The label is required in dev and not allowed "
+            f"in uat and prod (except ':{REIMPORT}'): lowercase a-z, 0-9 and _ (max 20).")
+    return {"type": m.group(1), "version": m.group(2), "label": m.group(3), "desc": m.group(4)}
 
 
-def next_version(base, bump):
-    """Bump `base` (X.Y.Z); an agent with nothing live starts at START_VERSION."""
-    if base is None:
-        return START_VERSION
-    major, minor, patch = (int(x) for x in SEMVER_RE.match(base).groups())
-    if bump == "MAJOR":
-        return f"{major + 1}.0.0"
-    if bump == "MINOR":
-        return f"{major}.{minor + 1}.0"
-    return f"{major}.{minor}.{patch + 1}"
+def semver_tuple(text):
+    """(major, minor, patch) from the leading X.Y.Z of `text`; None when it has none."""
+    m = LEADING_SEMVER_RE.match(str(text or ""))
+    return tuple(int(x) for x in m.groups()) if m else None
 
 
-def plan_agent(env_name, git_name, base, pr):
-    """Name and version an agent gets in `env_name`.
+REIMPORT = "reimport"  # the only label uat/prod accept: retry the version already on the tenant
 
-    dev  : <git_name>_v<base with _>_<label>, version <base>-<label>   (the bump is not applied)
-    uat/prod: clean <git_name>, version = base bumped by the PR title
-    """
+
+def check_title(env_name, pr):
+    """Label rules for `env_name`; needs no tenant, so it runs before anything is imported."""
+    label = pr["label"]
     if env_name == "dev":
-        if not pr["label"]:
+        if not label:
             die(f"dev needs a label in the PR title, as in {TITLE_FORMAT}. "
                 "It becomes the agent name suffix and the version tag.")
-        b = base or START_VERSION
-        return {"git_name": git_name, "prev": base, "version": f"{b}-{pr['label']}",
-                "name": f"{git_name}_v{b.replace('.', '_')}_{pr['label']}"}
-    return {"git_name": git_name, "prev": base, "name": git_name, "version": next_version(base, pr["bump"])}
+    elif label and label != REIMPORT:
+        die(f"{env_name} does not take the label ':{label}'. Use (type)[X.Y.Z] description, "
+            f"or (type)[X.Y.Z:{REIMPORT}] to retry the version already on the tenant.")
 
 
-def check_semver(value, where):
-    value = str(value)
-    if not SEMVER_RE.match(value):
-        die(f"{where}: version {value!r} is not X.Y.Z. Dev experiments must build on a clean uat/prod version.")
-    return value
+def plan_agent(env_name, git_name, prev, pr, prev_prev=None, tenant_known=True):
+    """Name and version an agent gets in `env_name`.
+
+    `prev` / `prev_prev` are the version and prev_version the agent has on the tenant, if any.
+    dev     : <git_name>_v<X_Y_Z>_<label>, version X.Y.Z-<label>; the label is required
+    uat/prod: clean <git_name>, version X.Y.Z, which must be higher than `prev` (a released version
+              is immutable). The label `reimport` instead requires X.Y.Z to equal `prev`, to retry a
+              deploy that failed after the import; the tenant's own prev_version is then kept.
+    """
+    check_title(env_name, pr)
+    v = pr["version"]
+    if env_name == "dev":
+        return {"git_name": git_name, "prev": prev, "version": f"{v}-{pr['label']}",
+                "name": f"{git_name}_v{v.replace('.', '_')}_{pr['label']}", "reimport": False}
+    old = semver_tuple(prev)
+    if pr["label"] == REIMPORT:
+        if tenant_known and old != semver_tuple(v):
+            die(f"'{git_name}': ':{REIMPORT}' needs version {v} to equal the one on the tenant "
+                f"({prev or 'none'}). For a new version, drop the label and bump it.")
+        return {"git_name": git_name, "prev": prev_prev, "name": git_name, "version": v, "reimport": True}
+    if old and old >= semver_tuple(v):
+        die(f"'{git_name}': version {v} in the PR title is not higher than {prev} already on the tenant. "
+            f"A released version is immutable; bump it, or use ':{REIMPORT}' to retry a failed deploy.")
+    return {"git_name": git_name, "prev": prev, "name": git_name, "version": v, "reimport": False}
 
 
-def live_version(client, name):
-    """X.Y.Z currently live in this tenant for `name`, read from the release comments; None if nothing is live."""
+def tenant_versions(client, name):
+    """(version, prev_version) the agent `name` has in custom_agents_metadata on the tenant; None when absent."""
+    if client is None:
+        log(f"[dry-run] would read the current version of '{name}' from the tenant.")
+        return None, None
     drafts = client.get_draft_by_name(name)
     if not drafts:
-        return None
+        return None, None
     if len(drafts) != 1:
         die(f"Expected exactly one native agent named '{name}' on the tenant, found {len(drafts)}.")
-    data = client._get(f"{client.base_endpoint}/{drafts[0]['id']}/releases")
-    items = data.get("items", []) if isinstance(data, dict) else data
-    live = [v for v in items if any(e.get("name") == "live" for e in v.get("mapped_environments") or [])]
-    if not live:
-        return None
-    cur = max(live, key=lambda v: v.get("version_label") or 0)
-    for text in (cur.get("comments") or "", cur.get("semantic_version") or ""):
-        m = re.match(r"v?(\d+\.\d+\.\d+)", text)
-        if m:
-            return m.group(1)
-    die(f"The live version of '{name}' has no X.Y.Z version in its release comments "
-        f"({cur.get('comments')!r}), so the next version cannot be computed. Release it once by hand "
-        "with a comment starting 'vX.Y.Z'.")
-
-
-def base_version(env_name, doc, name, client):
-    """dev: the `version` carried in the agent YAML. uat/prod: the version live in the tenant."""
-    if env_name == "dev":
-        v = (doc.get("custom_agents_metadata") or {}).get("version")
-        if v is None:
-            log(f"'{name}' has no custom_agents_metadata.version; starting at {START_VERSION}.")
-            return None
-        return check_semver(v, name)
-    if client is None:
-        log(f"[dry-run] would read the live version of '{name}' from the tenant; starting at {START_VERSION}.")
-        return None
-    return live_version(client, name)
+    meta = (client.get_draft_by_id(drafts[0]["id"]) or {}).get("custom_agents_metadata") or {}
+    return ((str(meta["version"]) if meta.get("version") is not None else None),
+            (str(meta["prev_version"]) if meta.get("prev_version") is not None else None))
 
 
 def agent_doc(path, name):
@@ -372,7 +368,9 @@ def deploy_agents(r, uc, deploy_dir, env_name, pr, client, tmp_dir):
     plans = {}
     for name, f in ordered:
         if name in to_release:
-            plans[name] = plan_agent(env_name, name, base_version(env_name, agent_doc(f, name), name, client), pr)
+            planned = plan_agent(env_name, name, None, pr, tenant_known=False)  # names the agent for the lookup
+            prev, prev_prev = tenant_versions(client, planned["name"])
+            plans[name] = plan_agent(env_name, name, prev, pr, prev_prev, tenant_known=client is not None)
     renames = {n: p["name"] for n, p in plans.items()}
     for name, f in ordered:
         p = plans.get(name)
@@ -450,7 +448,7 @@ def write_summary(env_name, wxo_env, pr, results):
     path = os.environ.get("GITHUB_STEP_SUMMARY")
     if not path:
         return
-    lines = [f"### wxO deploy: `{env_name}` ({wxo_env})", f"_{pr['type']} {pr['bump']}: {pr['desc']}_", "",
+    lines = [f"### wxO deploy: `{env_name}` ({wxo_env})", f"_{pr['type']} {pr['version']}: {pr['desc']}_", "",
              "| Agent | Version | wxO version |", "| --- | --- | --- |"] + [f"| {n} | {v} | {w} |" for n, v, w in results]
     with open(path, "a", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
@@ -509,16 +507,11 @@ def login(r):
 
 # --- main ---------------------------------------------------------------------
 
-def find_usecases():
-    """Top-level folders (not hidden) that contain an `agents/` folder."""
-    return sorted(p for p in ROOT.iterdir()
-                  if p.is_dir() and not p.name.startswith(".") and (p / "agents").is_dir())
-
-
 def release_comment(plan, env_name, pr):
-    """`comments` stored on the release. The leading `v<version>` is read back by live_version()."""
+    """`comments` stored on the release. They start with `v<version>`."""
     sha = (env_var("MERGE_SHA") or "local")[:7]
-    parts = [f"v{plan['version']}", env_name, sha, f"PR #{env_var('PR_NUMBER') or '?'}"]
+    parts = [f"v{plan['version']}" + (" (reimport)" if plan["reimport"] else ""), env_name, sha,
+             f"PR #{env_var('PR_NUMBER') or '?'}"]
     if env_var("RUN_URL"):
         parts.append(env_var("RUN_URL"))
     parts.append(pr["desc"])
@@ -538,7 +531,8 @@ def main():
     deploy_dir = DEPLOY_DIRS[args.env]
 
     pr = parse_title(env_var("PR_TITLE"))  # validated first: a bad title must fail before anything is imported
-    log(f"PR title OK: type={pr['type']} bump={pr['bump']} label={pr['label'] or '-'}")
+    check_title(args.env, pr)  # label rules for this env (e.g. dev needs a label), before any import
+    log(f"PR title OK: type={pr['type']} version={pr['version']} label={pr['label'] or '-'}")
 
     r = Runner(args.dry_run)
     if args.skip_login:
@@ -547,25 +541,17 @@ def main():
         login(r)
     client = None if args.dry_run else get_client()
 
-    usecases = find_usecases()
-    if not usecases:
-        die("No use case folders found (a top-level folder containing an `agents/` folder).")
+    uc = ROOT / ASSETS
+    if not (uc / "agents").is_dir():
+        die(f"No `{ASSETS}/agents/` folder found in the repository.")
     tmp_dir = Path(tempfile.mkdtemp(prefix="wxo-agents-"))
-    plans = []
-    for uc in usecases:
-        log(f"=== {uc.name} ===")
-        import_connections(r, uc, deploy_dir)
-        import_models(r, uc)
-        import_tools(r, uc)
-        import_toolkits(r, uc)
-        import_knowledge(r, uc)
-        plans += deploy_agents(r, uc, deploy_dir, args.env, pr, client, tmp_dir)
-
-    seen, unique = set(), []
-    for p in plans:  # the same agent name in two use cases is released once
-        if p["name"] not in seen:
-            seen.add(p["name"])
-            unique.append(p)
+    log(f"=== {ASSETS} ===")
+    import_connections(r, uc, deploy_dir)
+    import_models(r, uc)
+    import_tools(r, uc)
+    import_toolkits(r, uc)
+    import_knowledge(r, uc)
+    unique = deploy_agents(r, uc, deploy_dir, args.env, pr, client, tmp_dir)
     if args.release_to:
         items = [(p["name"], release_comment(p, args.env, pr), p["version"]) for p in unique]
         results = release_agents(items, args.release_to, args.dry_run)

@@ -40,8 +40,8 @@
 
 <h2>What happens on a merge</h2>
 <div class="grid">
-  <div class="card"><h3>dev</h3><p>Merge to <code>dev</code>. Imports assets only; <b>no release</b> (the platform refuses deploys into draft). Agent: <code>adlc_advisor_v2_7_1_withskills</code>, version <code>2.7.1-withskills</code>.</p></div>
-  <div class="card"><h3>uat</h3><p>Merge to <code>uat</code>. Imports assets, then releases to <b>live</b>. Agent: <code>adlc_advisor</code>, version bumped by the PR title (<code>2.8.0</code>).</p></div>
+  <div class="card"><h3>dev</h3><p>Merge to <code>dev</code>. Imports assets only; <b>no release</b> (the platform refuses deploys into draft). PR title <code>(feat)[2.8.0:withskills]</code> gives agent <code>adlc_advisor_v2_8_0_withskills</code>, version <code>2.8.0-withskills</code>.</p></div>
+  <div class="card"><h3>uat</h3><p>Merge to <code>uat</code>. Imports assets, then releases to <b>live</b>. PR title <code>(feat)[2.8.0]</code> gives agent <code>adlc_advisor</code>, version <code>2.8.0</code>.</p></div>
   <div class="card"><h3>prod</h3><p>Merge to <code>main</code> (the production branch). Same as uat, in the prod tenant. It goes live on merge. This is still an open decision.</p></div>
 </div>
 
@@ -49,27 +49,28 @@
 <table>
   <tr><th>Piece</th><th>What it does</th><th>Status</th></tr>
   <tr><td><code>deploy-dev/uat/prod.yml</code></td><td>Run on a merged PR to <code>dev</code>, <code>uat</code> or <code>main</code> (the production branch), in the matching GitHub Environment (<code>dev</code>, <code>uat</code>, <code>prod</code>). Secrets <code>INSTANCE_URL</code> and <code>API_KEY</code> come from the Environment. The PR title is passed as an env var, never inlined in a shell command.</td><td><span class="tag dry">Dry-run only</span></td></tr>
-  <tr><td><code>deploy.py</code> (580 lines)</td><td>Logs in to the tenant (IBM Cloud, AWS, CPD or k8s), imports connections, models, tools, toolkits, knowledge and agents in order, then releases each agent to <code>live</code> (uat and prod only).</td><td><span class="tag done">Dev run on sonda-3</span> <span class="tag dry">uat/prod dry-run</span></td></tr>
-  <tr><td>PR title parser</td><td>Format <code>(type)[BUMP:label] description</code>. A bad title fails before anything is imported.</td><td><span class="tag done">Verified</span></td></tr>
-  <tr><td>Versioning</td><td>Dev name and version carry the label. Uat and prod keep the clean name and bump the live version. <code>version</code> and <code>prev_version</code> are written into <code>custom_agents_metadata</code> in a temp copy; git is never modified.</td><td><span class="tag done">Dev verified on sonda-3</span></td></tr>
-  <tr><td>Release comments</td><td>Start with <code>v&lt;version&gt;</code>, then env, SHA, PR number, run URL and description. Uat and prod read the live version back from these.</td><td><span class="tag open">Untested: no live release yet</span></td></tr>
+  <tr><td><code>deploy.py</code> (579 lines)</td><td>Logs in to the tenant (IBM Cloud, AWS, CPD or k8s), imports connections, models, tools, toolkits, knowledge and agents in order, then releases each agent to <code>live</code> (uat and prod only).</td><td><span class="tag done">Dev run on sonda-3</span> <span class="tag dry">uat/prod dry-run</span></td></tr>
+  <tr><td>PR title parser</td><td>Format <code>(type)[X.Y.Z:label] description</code>. The author chooses the version. A bad title fails before anything is imported.</td><td><span class="tag done">Verified (dry-run)</span></td></tr>
+  <tr><td>Versioning</td><td>The pipeline computes nothing. Dev name and version carry the label. Uat and prod keep the clean name. <code>version</code> and <code>prev_version</code> are written into <code>custom_agents_metadata</code> in a temp copy; git is never modified.</td><td><span class="tag dry">Logic tested; tenant read not run on GitHub yet</span></td></tr>
+  <tr><td>Release comments</td><td>Start with <code>v&lt;version&gt;</code>, then env, SHA, PR number, run URL and description. Informational: nothing reads them back.</td><td><span class="tag open">Untested: no live release yet</span></td></tr>
   <tr><td>Hooks</td><td><code>pre-deploy.sh</code> and <code>post-deploy.sh</code> are placeholders that only echo.</td><td><span class="tag done">Done</span></td></tr>
-  <tr><td><code>adlc_advisor</code> use case</td><td>Agent, 2 tools, knowledge base with 9 docs, deploy configs. Folders follow the agreed layout.</td><td><span class="tag done">15 tests pass</span></td></tr>
+  <tr><td><code>assets/</code> (use case <code>adlc_advisor</code>)</td><td>One repository per use case, for access control and simplicity. Holds the agent, 2 tools, a knowledge base with 9 docs and the deploy configs. The workflows run only when a merged PR changes something under <code>assets/</code>, so pipeline-only changes deploy nothing.</td><td><span class="tag done">15 tests pass</span></td></tr>
 </table>
 
 <h2>Versioning rules</h2>
 <table>
   <tr><th></th><th>dev</th><th>uat / prod</th></tr>
-  <tr><td>Agent name</td><td><code>adlc_advisor_v&lt;base&gt;_&lt;label&gt;</code>, dots become underscores</td><td><code>adlc_advisor</code></td></tr>
+  <tr><td>Agent name</td><td><code>adlc_advisor_v&lt;X_Y_Z&gt;_&lt;label&gt;</code></td><td><code>adlc_advisor</code></td></tr>
   <tr><td>Release</td><td>None, import only</td><td>POST <code>/releases</code> to <code>live</code>, with the version in the comments</td></tr>
-  <tr><td>Version</td><td><code>&lt;base&gt;-&lt;label&gt;</code>; the bump is not applied</td><td>Live version bumped by MAJOR, MINOR or PATCH</td></tr>
-  <tr><td>Base version from</td><td><code>custom_agents_metadata.version</code> in the YAML</td><td>The version live in that tenant</td></tr>
-  <tr><td>Label</td><td>Required</td><td>Dropped</td></tr>
+  <tr><td>Version</td><td><code>X.Y.Z-&lt;label&gt;</code>, from the PR title</td><td><code>X.Y.Z</code>, from the PR title</td></tr>
+  <tr><td>Guard</td><td>None</td><td>Fails unless the title version is <b>higher</b> than the one on the tenant. A released version is immutable, so any change gets a new version.</td></tr>
+  <tr><td>Label</td><td>Required</td><td>Rejected, except <code>reimport</code></td></tr>
+  <tr><td>Retry</td><td>Not needed</td><td><code>(fix)[0.1.1:reimport]</code> retries a deploy that failed after the import. The version must <b>equal</b> the tenant's.</td></tr>
 </table>
 <ul>
   <li>Label: lowercase <code>a-z</code>, <code>0-9</code> and <code>_</code>, 1 to 20 characters.</li>
-  <li>An agent with nothing live starts at <code>0.1.0</code>.</li>
-  <li>A manual clone's stale <code>prev_version</code> is reset on deploy from the real base.</li>
+  <li><code>prev_version</code> is the <code>custom_agents_metadata.version</code> the agent of that name has on the tenant before the import. It is left out when there is none.</li>
+  <li><code>custom_agents_metadata.version</code> in the YAML is ignored.</li>
   <li>The git name stays <code>adlc_advisor</code>.</li>
 </ul>
 

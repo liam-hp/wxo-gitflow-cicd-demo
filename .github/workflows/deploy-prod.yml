@@ -2,11 +2,13 @@ name: Deploy to prod
 
 # On PR merge to `main` (the production branch): import assets with the ADK CLI and
 # release each agent to the live environment, which creates a new agent version.
+# Runs only when the PR changes something under `assets/`.
 # Tenant credentials come from the `prod` GitHub Environment (INSTANCE_URL, API_KEY).
 on:
   pull_request:
     types: [closed]
     branches: [main]
+    paths: ['assets/**']
 
 concurrency:
   group: wxo-deploy-prod

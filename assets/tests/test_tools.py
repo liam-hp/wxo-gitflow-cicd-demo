@@ -1,6 +1,6 @@
 """Unit tests for the ADLC advisor tools.
 
-Run from the repo root:  python3 -m unittest discover -s tests -v
+Run from the repo root:  python3 -m unittest discover -s assets/tests -v
 
 The ADK is not needed: if it is missing, the @tool decorator is replaced by a pass-through stub.
 """

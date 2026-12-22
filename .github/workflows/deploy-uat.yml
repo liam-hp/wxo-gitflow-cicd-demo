@@ -2,11 +2,13 @@ name: Deploy to uat
 
 # On PR merge to `uat`: import assets with the ADK CLI and release each agent
 # to the live environment, which creates a new agent version.
+# Runs only when the PR changes something under `assets/`.
 # Tenant credentials come from the `uat` GitHub Environment (INSTANCE_URL, API_KEY).
 on:
   pull_request:
     types: [closed]
     branches: [uat]
+    paths: ['assets/**']
 
 concurrency:
   group: wxo-deploy-uat
