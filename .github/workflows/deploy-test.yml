@@ -1,17 +1,18 @@
-name: Deploy to uat
+name: Deploy to test
 
-# On PR merge to `uat`: import assets with the ADK CLI and release each agent
-# to the live environment, which creates a new agent version.
+# On PR merge to `test`: import assets with the ADK CLI. Each agent is imported with
+# `--version X.Y.Z` (an immutable snapshot, X.Y.Z from the PR title) and that snapshot
+# is deployed to the live environment.
 # Runs only when the PR changes something under `assets/`.
-# Tenant credentials come from the `uat` GitHub Environment (INSTANCE_URL, API_KEY).
+# Tenant credentials come from the `test` GitHub Environment (INSTANCE_URL, API_KEY).
 on:
   pull_request:
     types: [closed]
-    branches: [uat]
+    branches: [test]
     paths: ['assets/**']
 
 concurrency:
-  group: wxo-deploy-uat
+  group: wxo-deploy-test
   cancel-in-progress: false
 
 permissions:
@@ -21,15 +22,12 @@ jobs:
   deploy:
     if: github.event.pull_request.merged == true
     runs-on: ubuntu-latest
-    environment: uat
+    environment: test
     env:
-      ADK_VERSION: "2.18.0"
+      ADK_VERSION: "3.0.0"
       INSTANCE_URL: ${{ secrets.INSTANCE_URL }}
       API_KEY: ${{ secrets.API_KEY }}
-      MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
-      PR_NUMBER: ${{ github.event.pull_request.number }}
       PR_TITLE: ${{ github.event.pull_request.title }}  # env var, never inlined in a shell command
-      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,13 +41,13 @@ jobs:
         run: pip install "ibm-watsonx-orchestrate==${ADK_VERSION}" pyyaml
 
       - name: Pre-deploy hook (placeholder)
-        run: bash .github/hooks/pre-deploy.sh uat
+        run: bash .github/hooks/pre-deploy.sh test
 
-      - name: Import assets and release agents
+      - name: Import assets and deploy snapshots
         run: |
           python .github/scripts/deploy.py \
-            --env uat \
+            --env test \
             --release-to live
 
       - name: Post-deploy hook (placeholder)
-        run: bash .github/hooks/post-deploy.sh uat
+        run: bash .github/hooks/post-deploy.sh test

@@ -1,7 +1,8 @@
 name: Deploy to prod
 
-# On PR merge to `main` (the production branch): import assets with the ADK CLI and
-# release each agent to the live environment, which creates a new agent version.
+# On PR merge to `main` (the production branch): import assets with the ADK CLI. Each agent
+# is imported with `--version X.Y.Z` (an immutable snapshot, X.Y.Z from the PR title) and
+# that snapshot is deployed to the live environment.
 # Runs only when the PR changes something under `assets/`.
 # Tenant credentials come from the `prod` GitHub Environment (INSTANCE_URL, API_KEY).
 on:
@@ -23,13 +24,10 @@ jobs:
     runs-on: ubuntu-latest
     environment: prod
     env:
-      ADK_VERSION: "2.18.0"
+      ADK_VERSION: "3.0.0"
       INSTANCE_URL: ${{ secrets.INSTANCE_URL }}
       API_KEY: ${{ secrets.API_KEY }}
-      MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
-      PR_NUMBER: ${{ github.event.pull_request.number }}
       PR_TITLE: ${{ github.event.pull_request.title }}  # env var, never inlined in a shell command
-      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,7 +43,7 @@ jobs:
       - name: Pre-deploy hook (placeholder)
         run: bash .github/hooks/pre-deploy.sh prod
 
-      - name: Import assets and release agents
+      - name: Import assets and deploy snapshots
         run: |
           python .github/scripts/deploy.py \
             --env prod \

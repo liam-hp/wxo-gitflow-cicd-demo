@@ -6,15 +6,16 @@ release (version) the agents.
     PR_TITLE='(feat)[2.8.0] Add a skill'            deploy.py --env prod --release-to live --dry-run
 
 PR_TITLE (required) is the merged PR title: (type)[X.Y.Z:label] description.
-The author chooses the version; nothing is computed. Per agent that is released
-(git keeps the clean name, e.g. `adlc_advisor`):
-    dev      name  <agent>_v<X_Y_Z>_<label>   (e.g. adlc_advisor_v2_8_0_withskills); label required
-             version  X.Y.Z-<label>
-    uat/prod name  <agent>                     version  X.Y.Z; must be higher than the tenant's, no label,
-                                               except [X.Y.Z:reimport] = retry the version already there
-The new `version` and `prev_version` (the version found on the tenant for that agent name, if any)
-are written to custom_agents_metadata in a temp copy of the YAML; git is never modified.
-The release `comments` start with `v<version>`.
+The author chooses the version; nothing is computed and no version is stored in any file.
+Per agent (git keeps the clean name, e.g. `adlc_advisor`):
+    dev       name  <agent>_v<X_Y_Z>_<label>   (e.g. adlc_advisor_v2_8_0_withskills); label required.
+              A mutable draft: a re-import overwrites it. No snapshot.
+    test/prod name  <agent>                     no label. `orchestrate agents import --version X.Y.Z`
+              creates an immutable snapshot, which is then deployed to `live`. X.Y.Z must be higher than
+              the latest snapshot on the platform (the ADK itself only warns). [X.Y.Z:reimport] retries
+              a run that failed after the snapshot was created: X.Y.Z must equal the latest, and the
+              snapshot is not created again.
+The platform's own version list is the only record of versions.
 
 The tenant comes from the GitHub Environment the job runs in, as env vars:
     INSTANCE_URL   (required)  tenant URL
@@ -25,12 +26,11 @@ The tenant comes from the GitHub Environment the job runs in, as env vars:
     WXO_PASSWORD   (cpd/k8s)   use instead of API_KEY
 
 One repository holds one use case, in `assets/`. Steps:
-    connections -> models -> tools -> toolkits -> knowledge -> agents -> release
+    connections -> models -> tools -> toolkits -> knowledge -> agents -> deploy snapshot
 
-Release: after import, each agent is released to `--release-to` (`draft` or
-`live`) through POST /agents/{id}/releases. wxO assigns its own integer version
-label; the release `comments` carry the X.Y.Z version. `orchestrate agents deploy`
-cannot send `comments`, so the ADK's own authenticated client is used instead.
+Deploy: the ADK CLI cannot deploy a snapshot, so the snapshot is deployed with the ADK's own
+authenticated client (POST /v2/orchestrate/agents/{id}/versions/{X.Y.Z}/deploy). The ADK's deploy poll
+can report a failure after the deploy succeeded, so the result is read back from the platform.
 """
 import argparse
 import ast
@@ -41,6 +41,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from collections import defaultdict, deque
 from pathlib import Path
 
@@ -48,7 +49,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = "assets"  # the use case folder; one repository per use case
-DEPLOY_DIRS = {"dev": "non-production", "uat": "non-production", "prod": "production"}
+DEPLOY_DIRS = {"dev": "non-production", "test": "non-production", "prod": "production"}
 ADK_ENV = "wxo_cicd_target"
 
 # AUTH_TYPE value -> ADK auth type for `orchestrate env add -t`.
@@ -287,7 +288,7 @@ def parse_title(title):
     if not m:
         die(f"PR title {title!r} does not match {TITLE_FORMAT}. "
             "X.Y.Z is the version of this release. The label is required in dev and not allowed "
-            f"in uat and prod (except ':{REIMPORT}'): lowercase a-z, 0-9 and _ (max 20).")
+            f"in test and prod (except ':{REIMPORT}'): lowercase a-z, 0-9 and _ (max 20).")
     return {"type": m.group(1), "version": m.group(2), "label": m.group(3), "desc": m.group(4)}
 
 
@@ -297,7 +298,7 @@ def semver_tuple(text):
     return tuple(int(x) for x in m.groups()) if m else None
 
 
-REIMPORT = "reimport"  # the only label uat/prod accept: retry the version already on the tenant
+REIMPORT = "reimport"  # the only label test/prod accept: retry the latest version on the platform
 
 
 def check_title(env_name, pr):
@@ -309,48 +310,62 @@ def check_title(env_name, pr):
                 "It becomes the agent name suffix and the version tag.")
     elif label and label != REIMPORT:
         die(f"{env_name} does not take the label ':{label}'. Use (type)[X.Y.Z] description, "
-            f"or (type)[X.Y.Z:{REIMPORT}] to retry the version already on the tenant.")
+            f"or (type)[X.Y.Z:{REIMPORT}] to retry the latest version on the platform.")
 
 
-def plan_agent(env_name, git_name, prev, pr, prev_prev=None, tenant_known=True):
-    """Name and version an agent gets in `env_name`.
+def plan_agent(env_name, git_name, latest, pr, tenant_known=True):
+    """Name and version an agent gets in `env_name`. `latest` is the highest X.Y.Z the platform holds for it.
 
-    `prev` / `prev_prev` are the version and prev_version the agent has on the tenant, if any.
-    dev     : <git_name>_v<X_Y_Z>_<label>, version X.Y.Z-<label>; the label is required
-    uat/prod: clean <git_name>, version X.Y.Z, which must be higher than `prev` (a released version
-              is immutable). The label `reimport` instead requires X.Y.Z to equal `prev`, to retry a
-              deploy that failed after the import; the tenant's own prev_version is then kept.
+    dev      : <git_name>_v<X_Y_Z>_<label>, a mutable draft; no snapshot (a label is not a valid X.Y.Z).
+    test/prod: clean <git_name> and an immutable snapshot X.Y.Z, which must be higher than `latest`.
+               The label `reimport` instead requires X.Y.Z to equal `latest`: it retries a run that failed
+               after the snapshot was created, without creating the snapshot again.
     """
     check_title(env_name, pr)
     v = pr["version"]
     if env_name == "dev":
-        return {"git_name": git_name, "prev": prev, "version": f"{v}-{pr['label']}",
-                "name": f"{git_name}_v{v.replace('.', '_')}_{pr['label']}", "reimport": False}
-    old = semver_tuple(prev)
+        return {"git_name": git_name, "name": f"{git_name}_v{v.replace('.', '_')}_{pr['label']}",
+                "version": v, "snapshot": False, "reimport": False}
+    plan = {"git_name": git_name, "name": git_name, "version": v, "snapshot": True, "reimport": False}
+    old = semver_tuple(latest)
     if pr["label"] == REIMPORT:
         if tenant_known and old != semver_tuple(v):
-            die(f"'{git_name}': ':{REIMPORT}' needs version {v} to equal the one on the tenant "
-                f"({prev or 'none'}). For a new version, drop the label and bump it.")
-        return {"git_name": git_name, "prev": prev_prev, "name": git_name, "version": v, "reimport": True}
-    if old and old >= semver_tuple(v):
-        die(f"'{git_name}': version {v} in the PR title is not higher than {prev} already on the tenant. "
-            f"A released version is immutable; bump it, or use ':{REIMPORT}' to retry a failed deploy.")
-    return {"git_name": git_name, "prev": prev, "name": git_name, "version": v, "reimport": False}
+            die(f"'{git_name}': ':{REIMPORT}' needs version {v} to equal the latest on the platform "
+                f"({latest or 'none'}). For a new version, drop the label and bump it.")
+        plan["reimport"] = True
+    elif old and old >= semver_tuple(v):
+        die(f"'{git_name}': version {v} in the PR title is not higher than {latest} on the platform. "
+            f"A snapshot is immutable; bump the version, or use ':{REIMPORT}' to retry a failed deploy.")
+    return plan
 
 
-def tenant_versions(client, name):
-    """(version, prev_version) the agent `name` has in custom_agents_metadata on the tenant; None when absent."""
+def agent_versions(client, agent_id):
+    """Snapshots the platform holds for the agent (raw v2 response; the ADK's own list_versions reads
+    the wrong key and returns nothing, so it must not be used)."""
+    data = client._get(f"{client.v2_base_endpoint}/{agent_id}/versions")
+    items = data.get("agent_versions") if isinstance(data, dict) else None
+    if items is None:
+        die(f"Unexpected response when listing versions of agent {agent_id}: expected 'agent_versions'.")
+    return items
+
+
+def platform_agent(client, name):
+    """(agent_id, snapshots) of the native agent `name`; (None, []) when it is not on the tenant yet."""
     if client is None:
-        log(f"[dry-run] would read the current version of '{name}' from the tenant.")
-        return None, None
+        log(f"[dry-run] would read the versions of '{name}' from the platform.")
+        return None, []
     drafts = client.get_draft_by_name(name)
     if not drafts:
-        return None, None
+        return None, []
     if len(drafts) != 1:
         die(f"Expected exactly one native agent named '{name}' on the tenant, found {len(drafts)}.")
-    meta = (client.get_draft_by_id(drafts[0]["id"]) or {}).get("custom_agents_metadata") or {}
-    return ((str(meta["version"]) if meta.get("version") is not None else None),
-            (str(meta["prev_version"]) if meta.get("prev_version") is not None else None))
+    return drafts[0]["id"], agent_versions(client, drafts[0]["id"])
+
+
+def latest_semver(snapshots):
+    """Highest X.Y.Z among the snapshots; None when there is none."""
+    found = [s["semantic_version"] for s in snapshots if semver_tuple(s.get("semantic_version"))]
+    return max(found, key=semver_tuple) if found else None
 
 
 def agent_doc(path, name):
@@ -361,16 +376,19 @@ def agent_doc(path, name):
 
 
 def deploy_agents(r, uc, deploy_dir, env_name, pr, client, tmp_dir):
-    """Import the agents. Agents to be released get the planned name and version metadata
-    (written to a temp copy; git is never modified). Returns the plans of the agents to release."""
+    """Import the agents. Agents to be released get their planned name; in test and prod the import also
+    creates the snapshot (`--version`). The agent is imported from a temp single-agent copy; git is never
+    modified and no version is written into any file. Returns the plans of the released agents."""
     ordered = ordered_agents(uc)
     to_release = set(agents_to_release(uc, deploy_dir, [n for n, _ in ordered]))
     plans = {}
     for name, f in ordered:
         if name in to_release:
-            planned = plan_agent(env_name, name, None, pr, tenant_known=False)  # names the agent for the lookup
-            prev, prev_prev = tenant_versions(client, planned["name"])
-            plans[name] = plan_agent(env_name, name, prev, pr, prev_prev, tenant_known=client is not None)
+            latest = None
+            if env_name != "dev":
+                _, snapshots = platform_agent(client, name)
+                latest = latest_semver(snapshots)
+            plans[name] = plan_agent(env_name, name, latest, pr, tenant_known=client is not None)
     renames = {n: p["name"] for n, p in plans.items()}
     for name, f in ordered:
         p = plans.get(name)
@@ -381,16 +399,13 @@ def deploy_agents(r, uc, deploy_dir, env_name, pr, client, tmp_dir):
         doc["name"] = p["name"]
         if doc.get("collaborators"):
             doc["collaborators"] = [renames.get(c, c) if isinstance(c, str) else c for c in doc["collaborators"]]
-        meta = dict(doc.get("custom_agents_metadata") or {})
-        meta.pop("prev_version", None)  # stale after a manual clone; reset from the real base
-        meta["version"] = p["version"]
-        if p["prev"]:
-            meta["prev_version"] = p["prev"]
-        doc["custom_agents_metadata"] = meta
         out = tmp_dir / f"{p['name']}.yaml"
         out.write_text(yaml.safe_dump(doc, sort_keys=False, allow_unicode=True), encoding="utf-8")
-        log(f"Agent '{name}' -> '{p['name']}' version {p['version']} (prev {p['prev'] or '-'})")
-        r.run(["orchestrate", "agents", "import", "-f", str(out)])
+        cmd = ["orchestrate", "agents", "import", "-f", str(out)]
+        if p["snapshot"] and not p["reimport"]:
+            cmd += ["--version", p["version"]]
+        log(f"Agent '{name}' -> '{p['name']}' " + (f"snapshot {p['version']}" if p["snapshot"] else "draft"))
+        r.run(cmd)
     return list(plans.values())
 
 
@@ -399,49 +414,65 @@ def get_client():
     return AgentsController().get_native_client()
 
 
-# --- release ------------------------------------------------------------------
+# --- deploy a snapshot --------------------------------------------------------
 
-def release_agents(items, wxo_env, dry_run):
-    """Release each (name, comments, version) to `wxo_env`; return [(name, version, wxO version label)]."""
+DEPLOY_WAIT = (12, 5)  # attempts, seconds between them
+
+
+def snapshot_status(client, agent_id, env_id, version):
+    """Deployment status of snapshot `version` in environment `env_id`: success | failed | in_progress | None."""
+    for s in agent_versions(client, agent_id):
+        if s.get("semantic_version") == version:
+            return (s.get("deployment_statuses") or {}).get(env_id)
+    return None
+
+
+def deploy_snapshots(plans, wxo_env, dry_run):
+    """Deploy each planned snapshot to `wxo_env`; return [(name, version, result)].
+
+    The ADK's own deploy poll can report a failure after the deploy succeeded, so the result is
+    confirmed by reading the snapshot's deployment status from the platform."""
     results = []
+    if any(not p["snapshot"] for p in plans):
+        die("--release-to needs a snapshot to deploy, and dev creates none. Omit --release-to for dev.")
     if dry_run:
-        for n, comment, version in items:
-            log(f"[dry-run] release agent '{n}' to '{wxo_env}' with comments={comment!r}")
-            results.append((n, version, "dry-run"))
+        for p in plans:
+            log(f"[dry-run] deploy snapshot {p['version']} of '{p['name']}' to '{wxo_env}'")
+            results.append((p["name"], p["version"], "dry-run"))
         return results
-    from ibm_watsonx_orchestrate_clients.agents.agent_client import ReleaseMode
-
     client = get_client()
-    for name, comment, version in items:
-        drafts = client.get_draft_by_name(name)
-        if len(drafts) != 1:
-            die(f"Expected exactly one native agent named '{name}' on the tenant, found {len(drafts)}.")
-        agent_id = drafts[0]["id"]
+    for p in plans:
+        name, version = p["name"], p["version"]
+        agent_id, _ = platform_agent(client, name)
+        if agent_id is None:
+            die(f"Agent '{name}' is not on the tenant after the import.")
         envs = client.get_environments_for_agent(agent_id)
         env = next((e for e in envs if e.get("name") == wxo_env), None)
         if env is None:
             die(f"Agent '{name}' has no '{wxo_env}' environment. Available: {[e.get('name') for e in envs]}")
-        log(f"Releasing '{name}' to '{wxo_env}'")
+        if snapshot_status(client, agent_id, env["id"], version) == "success":
+            log(f"Snapshot {version} of '{name}' is already deployed to '{wxo_env}'.")
+            results.append((name, version, f"already deployed to {wxo_env}"))
+            continue
+        log(f"Deploying snapshot {version} of '{name}' to '{wxo_env}'")
         try:
-            client._post(f"{client.base_endpoint}/{agent_id}/releases",
-                         data={"environment_id": env["id"], "comments": comment})
-        except Exception as exc:  # surface the API response; first draft-release run validates this path
-            die(f"Release API call failed for '{name}' ({wxo_env}): {exc}")
-        if not client.poll_release_status(agent_id, env["id"], mode=ReleaseMode.DEPLOY):
-            die(f"Release of '{name}' to '{wxo_env}' did not reach a deployed state.")
-        results.append((name, version, latest_version(client, agent_id, env["id"])))
+            client._post(f"{client.v2_base_endpoint}/{agent_id}/versions/{version}/deploy",
+                         data={"environment_id": env["id"]})
+        except Exception as exc:
+            die(f"Deploy API call failed for '{name}' {version} ({wxo_env}): {exc}")
+        attempts, pause = DEPLOY_WAIT
+        for _ in range(attempts):
+            status = snapshot_status(client, agent_id, env["id"], version)
+            if status == "success":
+                break
+            if status == "failed":
+                die(f"Deploy of '{name}' {version} to '{wxo_env}' failed.")
+            time.sleep(pause)
+        else:
+            die(f"Deploy of '{name}' {version} to '{wxo_env}' did not finish in {attempts * pause}s "
+                f"(last status: {status}).")
+        results.append((name, version, f"deployed to {wxo_env}"))
     return results
-
-
-def latest_version(client, agent_id, env_id):
-    """Best-effort lookup of the version_label now pointed to by the environment."""
-    try:
-        data = client._get(f"{client.base_endpoint}/{agent_id}/releases")
-        items = data.get("items", []) if isinstance(data, dict) else data
-        labels = [v["version_label"] for v in items if env_id in (v.get("points_to") or [])]
-        return max(labels) if labels else "unknown"
-    except Exception:
-        return "unknown"
 
 
 def write_summary(env_name, wxo_env, pr, results):
@@ -449,7 +480,7 @@ def write_summary(env_name, wxo_env, pr, results):
     if not path:
         return
     lines = [f"### wxO deploy: `{env_name}` ({wxo_env})", f"_{pr['type']} {pr['version']}: {pr['desc']}_", "",
-             "| Agent | Version | wxO version |", "| --- | --- | --- |"] + [f"| {n} | {v} | {w} |" for n, v, w in results]
+             "| Agent | Version | Result |", "| --- | --- | --- |"] + [f"| {n} | {v} | {w} |" for n, v, w in results]
     with open(path, "a", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
 
@@ -507,23 +538,12 @@ def login(r):
 
 # --- main ---------------------------------------------------------------------
 
-def release_comment(plan, env_name, pr):
-    """`comments` stored on the release. They start with `v<version>`."""
-    sha = (env_var("MERGE_SHA") or "local")[:7]
-    parts = [f"v{plan['version']}" + (" (reimport)" if plan["reimport"] else ""), env_name, sha,
-             f"PR #{env_var('PR_NUMBER') or '?'}"]
-    if env_var("RUN_URL"):
-        parts.append(env_var("RUN_URL"))
-    parts.append(pr["desc"])
-    return " | ".join(parts)
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--env", required=True, choices=sorted(DEPLOY_DIRS),
                     help="selects deploy/<non-production|production>/ and labels the summary")
     ap.add_argument("--release-to", choices=["draft", "live"],
-                    help="wxO environment each agent is released to; omit to import only (dev)")
+                    help="wxO environment each snapshot is deployed to; omit to import drafts only (dev)")
     ap.add_argument("--dry-run", action="store_true", help="print commands without running them")
     ap.add_argument("--skip-login", action="store_true",
                     help="local testing only: use the ADK's already active environment instead of INSTANCE_URL/API_KEY")
@@ -553,11 +573,10 @@ def main():
     import_knowledge(r, uc)
     unique = deploy_agents(r, uc, deploy_dir, args.env, pr, client, tmp_dir)
     if args.release_to:
-        items = [(p["name"], release_comment(p, args.env, pr), p["version"]) for p in unique]
-        results = release_agents(items, args.release_to, args.dry_run)
+        results = deploy_snapshots(unique, args.release_to, args.dry_run)
     else:
-        log("No --release-to: agents were imported only, no version released.")
-        results = [(p["name"], p["version"], "not released") for p in unique]
+        log("No --release-to: agents were imported as drafts only, no snapshot deployed.")
+        results = [(p["name"], p["version"], "draft") for p in unique]
     write_summary(args.env, args.release_to or "import only", pr, results)
     log("Done.")
 

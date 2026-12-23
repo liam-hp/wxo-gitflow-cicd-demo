@@ -1,0 +1,38 @@
+name: PR checks
+
+# Runs on every PR into a deploy branch. Make the job `pr-checks` a required status check
+# in each branch protection rule. No path filter: a required check that is skipped stays pending.
+#   1. Branch order: dev -> test -> main.
+#   2. PR title format, when the PR changes `assets/`.
+# No secrets are used. Values from the PR are passed as env vars, never inlined in a shell command.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+    branches: [dev, test, main]
+
+permissions:
+  contents: read
+
+jobs:
+  pr-checks:
+    runs-on: ubuntu-latest
+    env:
+      BASE_REF: ${{ github.event.pull_request.base.ref }}
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+      REPO: ${{ github.repository }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_TITLE: ${{ github.event.pull_request.title }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install pyyaml
+
+      - run: python .github/scripts/check_pr.py

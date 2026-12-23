@@ -24,6 +24,7 @@
   .card h3 { margin: 0 0 6px; font-size: 15px; }
   .card p { margin: 0; font-size: 13px; color: #393939; }
   ul { margin: 6px 0; padding-left: 20px; } li { margin: 4px 0; font-size: 14px; }
+  pre { background: #fff; padding: 14px 16px; font-size: 13px; line-height: 1.5; overflow-x: auto; margin: 0; }
   footer { margin-top: 40px; color: #6f6f6f; font-size: 12px; }
 </style>
 </head>
@@ -31,70 +32,115 @@
 <main>
 
 <h1>wxO CI/CD pipeline: progress</h1>
-<p class="sub">Git-first deploys for watsonx Orchestrate with GitHub Actions and the ADK CLI. Pilot use case: <code>adlc_advisor</code>. ADK pinned to <code>2.18.0</code>.</p>
+<p class="sub">Git-first deploys for watsonx Orchestrate with GitHub Actions and the ADK CLI. Pilot use case: <code>adlc_advisor</code>. ADK pinned to <code>3.0.0</code>.</p>
 
 <div class="banner">
-  <strong>Dev is verified against a real tenant (<code>sonda-3</code>), run locally. Nothing has run on GitHub Actions yet.</strong>
-  <code>uat</code> and <code>prod</code> are dry-run only, because no tenant exists for them yet.
+  <strong>Dev has run end to end on GitHub Actions against a real tenant (<code>sonda-3</code>): a merged PR changed the agent in wxO.</strong>
+  That run used the earlier <code>[BUMP:label]</code> title format. The current <code>[X.Y.Z:label]</code> format and the <code>assets/</code> path filter have only been tested in dry-runs.
+  <code>test</code> and <code>prod</code> are dry-run only, because no tenant exists for them yet.
 </div>
+
+<h2>Repository structure</h2>
+<pre>demo-build/
+├── .github/
+│   ├── workflows/    deploy-dev.yml, deploy-test.yml, pr-checks.yml, deploy-prod.yml
+│   ├── scripts/      deploy.py
+│   └── hooks/        pre-deploy.sh, post-deploy.sh   (placeholders)
+├── assets/           the use case: one repository per use case
+│   ├── agents/adlc_advisor/      adlc_advisor.yaml, DESIGN.md
+│   ├── tools/                    classify_hitl_risk.py, get_stage_checklist.py
+│   ├── knowledge/adlc_knowledge_base/   knowledge base yaml + docs/ (9 files)
+│   ├── deploy/
+│   │   ├── non-production/       agent_deploy_config.yaml, connections/
+│   │   └── production/           agent_deploy_config.yaml, connections/
+│   ├── tests/                    test_tools.py, test_deploy.py (36 tests)
+│   └── connections, controls, evaluations, models, plugins, toolkits   (empty)
+├── plan/             planning docs (out of date, see open decisions)
+└── progress.html     this page</pre>
+<ul>
+  <li>Workflows trigger only when a merged PR changes something under <code>assets/</code>. Pipeline, docs and this page never deploy.</li>
+  <li>Kept local and git-ignored: <code>design/</code>, <code>.bob/</code>, <code>.vscode/</code>, <code>plan/adlc-presentation.html</code>.</li>
+</ul>
 
 <h2>What happens on a merge</h2>
 <div class="grid">
-  <div class="card"><h3>dev</h3><p>Merge to <code>dev</code>. Imports assets only; <b>no release</b> (the platform refuses deploys into draft). PR title <code>(feat)[2.8.0:withskills]</code> gives agent <code>adlc_advisor_v2_8_0_withskills</code>, version <code>2.8.0-withskills</code>.</p></div>
-  <div class="card"><h3>uat</h3><p>Merge to <code>uat</code>. Imports assets, then releases to <b>live</b>. PR title <code>(feat)[2.8.0]</code> gives agent <code>adlc_advisor</code>, version <code>2.8.0</code>.</p></div>
-  <div class="card"><h3>prod</h3><p>Merge to <code>main</code> (the production branch). Same as uat, in the prod tenant. It goes live on merge. This is still an open decision.</p></div>
+  <div class="card"><h3>dev: mutable draft</h3><p>Merge to <code>dev</code>. Imports assets only, <b>no snapshot</b>, so the result is a <b>draft that a re-import overwrites</b>. PR title <code>(feat)[2.8.0:withskills]</code> gives agent <code>adlc_advisor_v2_8_0_withskills</code>. The version only appears in the name.</p></div>
+  <div class="card"><h3>test: immutable snapshot</h3><p>Merge to <code>test</code>. Imports with <code>--version 2.8.0</code>, which creates an <b>immutable snapshot</b>, then deploys that snapshot to <b>live</b>. PR title <code>(feat)[2.8.0]</code> gives agent <code>adlc_advisor</code>. A new change needs a higher version.</p></div>
+  <div class="card"><h3>prod</h3><p>Merge to <code>main</code> (the production branch). Same as test, in the prod tenant. It goes live on merge. This is still an open decision.</p></div>
 </div>
 
 <h2>Built</h2>
 <table>
   <tr><th>Piece</th><th>What it does</th><th>Status</th></tr>
-  <tr><td><code>deploy-dev/uat/prod.yml</code></td><td>Run on a merged PR to <code>dev</code>, <code>uat</code> or <code>main</code> (the production branch), in the matching GitHub Environment (<code>dev</code>, <code>uat</code>, <code>prod</code>). Secrets <code>INSTANCE_URL</code> and <code>API_KEY</code> come from the Environment. The PR title is passed as an env var, never inlined in a shell command.</td><td><span class="tag dry">Dry-run only</span></td></tr>
-  <tr><td><code>deploy.py</code> (579 lines)</td><td>Logs in to the tenant (IBM Cloud, AWS, CPD or k8s), imports connections, models, tools, toolkits, knowledge and agents in order, then releases each agent to <code>live</code> (uat and prod only).</td><td><span class="tag done">Dev run on sonda-3</span> <span class="tag dry">uat/prod dry-run</span></td></tr>
+  <tr><td><code>deploy-dev/test/prod.yml</code></td><td>Run on a merged PR to <code>dev</code>, <code>test</code> or <code>main</code> (the production branch), in the matching GitHub Environment (<code>dev</code>, <code>test</code>, <code>prod</code>). Secrets <code>INSTANCE_URL</code> and <code>API_KEY</code> come from the Environment. The PR title is passed as an env var, never inlined in a shell command.</td><td><span class="tag done">Dev run on GitHub Actions</span> <span class="tag dry">test/prod not run</span></td></tr>
+  <tr><td><code>deploy.py</code> (about 590 lines)</td><td>Logs in to the tenant (IBM Cloud, AWS, CPD or k8s), imports connections, models, tools, toolkits, knowledge and agents from <code>assets/</code> in order, then, in test and prod, imports each agent with <code>--version</code> and deploys that snapshot to <code>live</code>.</td><td><span class="tag done">Dev run on GitHub Actions</span> <span class="tag dry">test/prod dry-run</span></td></tr>
   <tr><td>PR title parser</td><td>Format <code>(type)[X.Y.Z:label] description</code>. The author chooses the version. A bad title fails before anything is imported.</td><td><span class="tag done">Verified (dry-run)</span></td></tr>
-  <tr><td>Versioning</td><td>The pipeline computes nothing. Dev name and version carry the label. Uat and prod keep the clean name. <code>version</code> and <code>prev_version</code> are written into <code>custom_agents_metadata</code> in a temp copy; git is never modified.</td><td><span class="tag dry">Logic tested; tenant read not run on GitHub yet</span></td></tr>
-  <tr><td>Release comments</td><td>Start with <code>v&lt;version&gt;</code>, then env, SHA, PR number, run URL and description. Informational: nothing reads them back.</td><td><span class="tag open">Untested: no live release yet</span></td></tr>
+  <tr><td>Versioning</td><td>The pipeline computes and stores nothing. The version is typed once in the PR title; the platform's own snapshot list is the only record. Dev has no snapshot. Test and prod create one with <code>import --version</code>. Nothing is written into the agent file, so exporting an agent leaves no version to keep in sync.</td><td><span class="tag done">Snapshot, guard and deploy checked on <code>sonda-3</code> (ADK 3.0.0); not run on GitHub</span></td></tr>
+  <tr><td>Deploy check</td><td>The ADK's own deploy poll can report a failure after the deploy worked, so the pipeline reads the snapshot's deployment status back from the platform.</td><td><span class="tag done">Checked on <code>sonda-3</code></span></td></tr>
   <tr><td>Hooks</td><td><code>pre-deploy.sh</code> and <code>post-deploy.sh</code> are placeholders that only echo.</td><td><span class="tag done">Done</span></td></tr>
-  <tr><td><code>assets/</code> (use case <code>adlc_advisor</code>)</td><td>One repository per use case, for access control and simplicity. Holds the agent, 2 tools, a knowledge base with 9 docs and the deploy configs. The workflows run only when a merged PR changes something under <code>assets/</code>, so pipeline-only changes deploy nothing.</td><td><span class="tag done">15 tests pass</span></td></tr>
+  <tr><td><code>assets/</code> (use case <code>adlc_advisor</code>)</td><td>One repository per use case, for access control and simplicity. Holds the agent, 2 tools, a knowledge base with 9 docs and the deploy configs.</td><td><span class="tag done">15 tests pass</span></td></tr>
+  <tr><td>Path filter</td><td><code>paths: ['assets/**']</code> on all three workflows, so a PR that touches only pipeline or docs files runs nothing.</td><td><span class="tag dry">Parses; not run on GitHub yet</span></td></tr>
 </table>
 
 <h2>Versioning rules</h2>
 <table>
-  <tr><th></th><th>dev</th><th>uat / prod</th></tr>
+  <tr><th></th><th>dev</th><th>test / prod</th></tr>
   <tr><td>Agent name</td><td><code>adlc_advisor_v&lt;X_Y_Z&gt;_&lt;label&gt;</code></td><td><code>adlc_advisor</code></td></tr>
-  <tr><td>Release</td><td>None, import only</td><td>POST <code>/releases</code> to <code>live</code>, with the version in the comments</td></tr>
+  <tr><td>Result</td><td><b>Mutable draft</b>. A re-import overwrites it.</td><td>Draft, then an <b>immutable snapshot</b> in <code>live</code></td></tr>
+  <tr><td>Snapshot</td><td>None</td><td><code>import --version X.Y.Z</code>, then deploy that snapshot to <code>live</code></td></tr>
   <tr><td>Version</td><td><code>X.Y.Z-&lt;label&gt;</code>, from the PR title</td><td><code>X.Y.Z</code>, from the PR title</td></tr>
-  <tr><td>Guard</td><td>None</td><td>Fails unless the title version is <b>higher</b> than the one on the tenant. A released version is immutable, so any change gets a new version.</td></tr>
+  <tr><td>Guard</td><td>None</td><td>Fails unless the title version is <b>higher</b> than the latest snapshot on the platform. The ADK only warns about a lower version, so the pipeline checks it. The server itself rejects a duplicate.</td></tr>
   <tr><td>Label</td><td>Required</td><td>Rejected, except <code>reimport</code></td></tr>
-  <tr><td>Retry</td><td>Not needed</td><td><code>(fix)[0.1.1:reimport]</code> retries a deploy that failed after the import. The version must <b>equal</b> the tenant's.</td></tr>
+  <tr><td>Retry</td><td>Not needed</td><td><code>(fix)[0.1.1:reimport]</code> retries a run that failed after the snapshot was created. The version must <b>equal</b> the latest on the platform. It imports without <code>--version</code> and deploys the existing snapshot.</td></tr>
 </table>
 <ul>
   <li>Label: lowercase <code>a-z</code>, <code>0-9</code> and <code>_</code>, 1 to 20 characters.</li>
-  <li><code>prev_version</code> is the <code>custom_agents_metadata.version</code> the agent of that name has on the tenant before the import. It is left out when there is none.</li>
-  <li><code>custom_agents_metadata.version</code> in the YAML is ignored.</li>
+  <li>No version is stored in a file: the agent YAML, its metadata and git are never changed by the pipeline.</li>
   <li>The git name stays <code>adlc_advisor</code>.</li>
+</ul>
+
+<h2>Verified on GitHub Actions (dev)</h2>
+<ul>
+  <li>Merging PR #1 into <code>dev</code> started <code>Deploy to dev</code> and it finished green in about 30 seconds. The PR shows the deployment.</li>
+  <li>The <code>dev</code> Environment secrets work. <code>AUTH_TYPE</code> was inferred as <code>aws</code> from <code>INSTANCE_URL</code>, and the ADK 2.18.0 login succeeded (that run predates the move to 3.0.0).</li>
+  <li>Both tools and all 9 knowledge base documents were updated in place, and the agent was imported with no release.</li>
+  <li>The display name change in git showed up on the agent card in wxO.</li>
+  <li>Run used the earlier title <code>(test)[MINOR:displaynametest]</code>, giving agent <code>adlc_advisor_v0_1_0_displaynametest</code> and version <code>0.1.0-displaynametest</code>.</li>
 </ul>
 
 <h2>Verified on <code>sonda-3</code> (dev, run locally)</h2>
 <ul>
   <li>Tools, knowledge base (9 docs) and agent import, and a repeat run updates in place.</li>
-  <li>Custom keys in <code>custom_agents_metadata</code> survive import and read-back (<code>version: 0.1.0-cicdtest</code>).</li>
+  <li>The earlier metadata-based version tracking worked, but it was replaced by native snapshots and is no longer used.</li>
   <li>An agent name with underscores (<code>adlc_advisor_v0_1_0_cicdtest</code>) is accepted.</li>
-  <li>Releasing to <code>draft</code> is refused (<code>Agent Deploy is not permitted</code>), so dev does not release.</li>
+  <li>Releasing to <code>draft</code> is refused (<code>Agent Deploy is not permitted</code>), so dev creates no snapshot.</li>
+</ul>
+
+<h2>Verified on <code>sonda-3</code> (ADK 3.0.0, throwaway agent)</h2>
+<ul>
+  <li><code>import --version 0.0.1</code> creates a snapshot. The same version again is <b>rejected</b> by the server; the draft is still updated first.</li>
+  <li>A <b>lower</b> version is accepted (the CLI only warns), so the pipeline's own guard is needed.</li>
+  <li>A snapshot is <b>immutable</b>: it kept its content after the draft changed. A snapshot deployed to <code>live</code> cannot be deleted.</li>
+  <li>Deploying a snapshot to <code>live</code> works. The ADK's status poll returned a 500 although the deploy had succeeded, hence the read-back.</li>
+  <li>The throwaway agent was removed afterwards; <code>adlc_advisor</code> was not touched.</li>
 </ul>
 
 <h2>Not verified yet</h2>
 <ul>
-  <li>Any run on GitHub Actions: Environment secrets, the <code>orchestrate env add</code> login, the merge trigger. The local run used ADK 2.20.0; the workflows pin 2.18.0.</li>
-  <li>A release to <code>live</code>, and reading the version back from the release comment (uat and prod).</li>
-  <li>ADK 3.0.0 is expected to bring native versioning and may change the release API that uat and prod use.</li>
+  <li>The new <code>[X.Y.Z:label]</code> title and the <code>assets/</code> path filter on GitHub Actions.</li>
+  <li>The whole test and prod path on GitHub Actions: <code>import --version</code>, the guard and the deploy to <code>live</code> have only run locally and in dry-runs. There is no test or prod tenant.</li>
+  <li>The platform limits an agent to <b>10 snapshots</b> (<code>agent_version_limit</code>). What happens at the limit is not known yet.</li>
+  <li>The ADK's own <code>list_versions</code> returns nothing (it reads the wrong key), so the pipeline reads the raw response. A fix in a later ADK version could change this.</li>
 </ul>
 
 <h2>Open decisions</h2>
 <table>
   <tr><th>Item</th><th>Status</th></tr>
-  <tr><td>Optional PR-title check workflow (catches a bad title before merge)</td><td><span class="tag open">Undecided</span></td></tr>
+  <tr><td><code>pr-checks.yml</code> + <code>check_pr.py</code>: branch order (dev → test → main) and PR title format, before merge</td><td><span class="tag dry">Built and tested locally; not run on GitHub yet</span></td></tr>
+  <tr><td>Pull request template: title format reminder and a short checklist</td><td><span class="tag open">Proposed</span></td></tr>
+  <tr><td>Revert the test display name <code>ADLC Advisor SOMECHANGE</code> in the agent YAML</td><td><span class="tag open">To do</span></td></tr>
   <tr><td>Should <code>prod</code> go live on merge, or import and version only, with deploy on a git release? The deck does the latter.</td><td><span class="tag open">Undecided</span></td></tr>
-  <tr><td>Plan docs still say "clean name everywhere": <code>DESIGN.md</code> 6d, <code>ROADMAP.md</code> decision 8, <code>CICD_IMPLEMENTATION_PLAN.md</code>, <code>BUILD_PLAN.md</code>, <code>CUSTOM_RULES.md</code></td><td><span class="tag open">Rewrite after verification</span></td></tr>
+  <tr><td>Plan docs are out of date: they describe the <code>[BUMP]</code> titles, the "clean name everywhere" rule and the old <code>adlc_advisor/</code> folder (<code>DESIGN.md</code> 6d, <code>ROADMAP.md</code>, <code>CICD_IMPLEMENTATION_PLAN.md</code>, <code>BUILD_PLAN.md</code>, <code>CUSTOM_RULES.md</code>)</td><td><span class="tag open">Rewrite after verification</span></td></tr>
 </table>
 
 <h2>Not built</h2>
@@ -102,7 +148,7 @@
   <tr><th>Item</th><th>Note</th></tr>
   <tr><td>Release-triggered deploy, blue/green, rollback</td><td><span class="tag no">Roadmap</span></td></tr>
   <tr><td>PR scans: secrets, vulnerabilities, SAST, smoke eval</td><td><span class="tag no">Out of scope for now</span></td></tr>
-  <tr><td>UAT eval gate, hotfix flow, back-merge</td><td><span class="tag no">Out of scope for now</span></td></tr>
+  <tr><td>Test eval gate, hotfix flow, back-merge</td><td><span class="tag no">Out of scope for now</span></td></tr>
   <tr><td>Versioning of tools and configs (only agents are versioned)</td><td><span class="tag no">Not planned</span></td></tr>
   <tr><td>Plugins, flow tools, non-<code>default</code> workspaces</td><td><span class="tag no">Known gap</span></td></tr>
   <tr><td>Rewriting collaborator names for renamed dev agents</td><td><span class="tag no">Coded, untested: <code>adlc_advisor</code> has no collaborators</span></td></tr>
@@ -110,8 +156,17 @@
 
 <h2>Your setup steps</h2>
 <ul>
-  <li>Create the <code>dev</code> branch from <code>main</code> and set it as the repo default branch. Create <code>uat</code> when its tenant exists. <code>main</code> is the production branch; there is no <code>prod</code> branch.</li>
-  <li>Create the GitHub Environment <code>dev</code> with <code>INSTANCE_URL</code> and <code>API_KEY</code>; the same for <code>uat</code> and <code>prod</code> later.</li>
+  <li><b>Branch protection</b> (GitHub, Settings, Branches). The repo is public, so it is enforced. Apply to <code>dev</code>, <code>test</code> and <code>main</code>:
+    <ul>
+      <li>Require a pull request; no direct pushes.</li>
+      <li>Require the status check <code>pr-checks</code> (it appears after the workflow has run once). It enforces dev → test → main and the title format.</li>
+      <li>Block force pushes and deletion.</li>
+      <li>Approvals: 0 on <code>dev</code>; 1 on <code>test</code> and <code>main</code>. Working solo, this needs a second reviewer or an admin bypass.</li>
+    </ul>
+  </li>
+
+  <li>Create the <code>dev</code> branch from <code>main</code> and set it as the repo default branch. Create <code>test</code> from <code>dev</code> when its tenant exists (a <code>test</code> branch already exists; check it matches <code>dev</code> first). <code>main</code> is the production branch; there is no <code>prod</code> branch.</li>
+  <li>Create the GitHub Environment <code>dev</code> with <code>INSTANCE_URL</code> and <code>API_KEY</code>; the same for <code>test</code> and <code>prod</code> later.</li>
   <li>For CPD or k8s tenants, also set <code>AUTH_TYPE</code>, <code>WXO_USERNAME</code> and, if no API key, <code>WXO_PASSWORD</code>.</li>
   <li>Optional: required reviewers, prevent self-review and a deployment-branch rule on the <code>prod</code> Environment. The repo is public, so secrets must live only in Environments.</li>
 </ul>
